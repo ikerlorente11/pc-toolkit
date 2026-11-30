@@ -272,6 +272,8 @@ En su página de ajustes:
 - **Escuchar sin descargar** (`src-tauri/src/yt.rs`): lo que no tienes suena desde YouTube Music por `media://…/y/q`
   (buscado por ISRC o por artista, título y duración; su audio pedido como el cliente de visionOS de yt-dlp y servido
   por trozos); `yt_prepare` prepara las canciones de la página para que suenen al momento.
+- **Copias de la nube en el equipo** (`src-tauri/src/cloud.rs`): `offline_get` las pone en una cola y `offline_cancel`
+  la vacía (lo ya copiado se queda); `offline_remove` saca de la cola lo que borra.
 - **Actualizaciones:** se actualiza sola si no la gestiona PC Toolkit, es decir, si no existe la tarea
   `PcToolkitReproductor`.
 - **Publicar una versión nueva:**
