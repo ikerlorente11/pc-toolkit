@@ -121,8 +121,9 @@ const files: Files = {
   },
   async play(song) {
     if (song.device) return { url: device.backend.fileUrl(song.device) }
-    // a song one does not have: Rust finds it on YouTube Music and relays its audio (src-tauri/src/yt.rs)
-    if (song.stream) {
+    // a song one does not have (no file of it here nor in the cloud): Rust finds it on YouTube Music and relays its
+    // audio (src-tauri/src/yt.rs)
+    if (song.stream && !song.path) {
       const q = new URLSearchParams({ artist: song.stream.artist, title: song.stream.title, d: String(Math.round(song.stream.duration || 0)),
                                       ...(song.stream.isrc ? { isrc: song.stream.isrc } : {}) })
       return { url: mediaUrl(`y/q?${q}`) }

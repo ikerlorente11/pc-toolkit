@@ -9,6 +9,7 @@ export function desktopOffline(): OfflineBackend {
     have: (paths) => invoke<string[]>('offline_have', { paths }),
     get: (paths) => invoke('offline_get', { paths }),
     remove: (paths) => invoke('offline_remove', { paths }),
+    cancel: (paths) => invoke('offline_cancel', { paths }),
     onProgress(fn) {
       let off: (() => void) | null = null
       listen<{ done: number; total: number; path?: string | null; error?: string | null }>('offline-progress', (e) => fn(e.payload)).then((u) => { off = u })

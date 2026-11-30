@@ -105,7 +105,7 @@ pub fn run() {
             library::library_open_file, library::library_reveal,
             engine::motor_status, engine::motor_latest, engine::motor_install, engine::motor_update_ytdlp, engine::motor_set_music_dir,
             engine::motor_start, engine::motor_stop, engine::motor_open_music_dir, engine::music_list, engine::music_remove,
-            cloud::cloud_set, cloud::cloud_list, cloud::cloud_remove, cloud::offline_have, cloud::offline_get, cloud::offline_remove,
+            cloud::cloud_set, cloud::cloud_list, cloud::cloud_remove, cloud::offline_have, cloud::offline_get, cloud::offline_remove, cloud::offline_cancel,
             updater::update_check, updater::update_install,
             window::set_background, window::media_state, yt::yt_prepare
         ])

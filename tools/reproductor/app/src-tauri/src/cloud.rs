@@ -277,6 +277,8 @@ pub(crate) fn limit_range(asked: &str) -> String {
 #[derive(Default)]
 pub struct Offline {
     queue: Mutex<(VecDeque<String>, usize, usize, bool)>,
+    /// the copy being made now (it finishes even if cancelled: one song)
+    copying: Mutex<Option<String>>,
 }
 
 #[derive(Serialize, Clone)]
@@ -320,7 +322,10 @@ fn copy_queue<R: Runtime>(app: AppHandle<R>) {
             let offline = app.state::<Offline>();
             let mut q = offline.queue.lock().unwrap();
             match q.0.pop_front() {
-                Some(p) => Some(p),
+                Some(p) => {
+                    *offline.copying.lock().unwrap() = Some(p.clone());
+                    Some(p)
+                }
                 None => {
                     *q = (VecDeque::new(), 0, 0, false);
                     None
@@ -332,6 +337,7 @@ fn copy_queue<R: Runtime>(app: AppHandle<R>) {
         let (done, total) = {
             let offline = app.state::<Offline>();
             let mut q = offline.queue.lock().unwrap();
+            *offline.copying.lock().unwrap() = None;
             q.1 += 1;
             (q.1, q.2)
         };
@@ -370,9 +376,31 @@ fn copy_one<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<(), String> {
     fs::rename(&part, &target).map_err(|e| e.to_string())
 }
 
+/// Takes these songs out of the queue of copies (none given: all of it); the one being copied now finishes.
+#[tauri::command]
+pub fn offline_cancel<R: Runtime>(app: AppHandle<R>, paths: Vec<String>) {
+    let offline = app.state::<Offline>();
+    let (done, total) = {
+        let mut q = offline.queue.lock().unwrap();
+        if paths.is_empty() {
+            q.0.clear();
+        } else {
+            q.0.retain(|p| !paths.contains(p));
+        }
+        let copying = usize::from(offline.copying.lock().unwrap().is_some());
+        q.2 = q.1 + q.0.len() + copying;
+        (q.1, q.2)
+    };
+    let _ = app.emit("offline-progress", OfflineProgress { done, total, path: None, error: None });
+}
+
 /// Removes the copies (the cloud keeps the songs) and the folders they leave empty (a cover at most).
 #[tauri::command]
 pub fn offline_remove<R: Runtime>(app: AppHandle<R>, paths: Vec<String>) -> Result<(), String> {
+    // not copied again after: out of the queue first
+    if !paths.is_empty() {
+        offline_cancel(app.clone(), paths.clone());
+    }
     let root = crate::engine::music_path(&app, "/Música").ok_or("sin carpeta de música")?;
     for p in &paths {
         let Some(file) = crate::engine::music_path(&app, p) else { continue };
