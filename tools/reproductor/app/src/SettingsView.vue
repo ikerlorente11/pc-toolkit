@@ -103,6 +103,10 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.6.1</h3>
+        <ul class="rd-news">
+          <li>Icono nuevo: un vinilo con ▶, también en la barra de tareas y la bandeja.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.6.0</h3>
         <ul class="rd-news">
           <li>Si ya tienes una canción (en este equipo o en tu nube), suena desde ahí aunque la hayas puesto desde el catálogo: antes de tirar de YouTube Music se busca la tuya.</li>
