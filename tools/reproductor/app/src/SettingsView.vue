@@ -103,6 +103,11 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.6.2</h3>
+        <ul class="rd-news">
+          <li>Artistas: ▶, aleatorio y «Populares» también en los que Deezer no tiene «más escuchadas» (los nuevos, los de solo sencillos), sin tener nada suyo; y «Canciones» es toda su discografía, no solo lo descargado.</li>
+          <li>ⓘ en cada artista y disco: fans, lanzamientos, género y artistas parecidos; del disco, quién sale, la fecha, la duración y la discográfica.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.6.1</h3>
         <ul class="rd-news">
           <li>Icono nuevo: un vinilo con ▶, también en la barra de tareas y la bandeja.</li>
