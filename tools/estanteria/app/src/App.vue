@@ -65,6 +65,7 @@
       </main>
     </template>
     <div v-if="toast.text" :class="['es-toast', { 'es-toast-error': toast.error }]" role="status">{{ toast.text }}</div>
+    <UploadOffer v-if="store" />
     <LockScreen v-if="lock.locked.value && native?.lock" :lock="native.lock" @unlocked="lock.unlocked()" />
   </div>
 </template>
@@ -77,7 +78,7 @@ import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { open } from '@tauri-apps/plugin-dialog'
 import { Api, CatalogRegistry, ExtensionsView, withDeviceLibraries, LockScreen, appSettings, useAppLock, CatalogView, CatalogsView, ChapterReader, CollectionsView, CollectionView, FavoritesView, Cover, DownloadsView, HomeView, LocalShelf, Offline, ImageCache, ItemView, LibraryView, ReaderView, SeriesView, SettingsView, SourcesView, STORE,
-         createState, nameFromUrl, plural, queryFromView, resumeUploads, t, useScrollMemory, viewFromQuery, type Item, type Theme, type Library, type LibrariesBackend, type Store, type View } from 'estanteria-viewer'
+         createState, nameFromUrl, offerUpload, plural, queryFromView, resumeUploads, t, UploadOffer, useScrollMemory, viewFromQuery, type Item, type Theme, type Library, type LibrariesBackend, type Store, type View } from 'estanteria-viewer'
 import { forgetToken, loadConnection, loadToken, saveConnection, saveToken, type Connection } from './lib/settings'
 import { accountKey, desktopBackend } from './lib/offline'
 import { desktopShelf } from './lib/shelf'
@@ -317,7 +318,8 @@ function provideStore(s: Store) { provided.store = s }
 provide(STORE, new Proxy({} as Store, { get: (_, key) => (provided.store as any)?.[key] }))
 
 // ---- files of this computer: a double click in the Explorer, a second launch, files dropped here.
-// They go on the shelf («Archivos sueltos», or their folder if it is one of the shelf's) and stay. ----
+// They go on the shelf («Archivos sueltos», or their folder if it is one of the shelf's) and stay; with a server, it is
+// asked whether they go up to it too (UploadOffer). ----
 const OPENABLE = /\.(cbz|cbr|cb7|cbt|zip|rar|7z|tar|pdf|djvu|djv|epub|mobi|azw|azw3|prc|fb2|fbz|txt)$/i
 let waiting: string[] = []
 async function openLocal(paths: string[]) {
@@ -327,6 +329,7 @@ async function openLocal(paths: string[]) {
   try {
     const items = await shelf.addFiles(good)
     await refresh()
+    void offerUpload(store.value, items)
     if (items.length === 1) read(items[0])
     else { notify(plural(items.length, '{n} archivo en tu estantería.', '{n} archivos en tu estantería.')); go({ v: 'library', source: String(items[0].source_id) }) }
   } catch (err: any) {
