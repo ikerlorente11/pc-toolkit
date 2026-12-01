@@ -1,6 +1,6 @@
 [package]
 name = "la-estanteria"
-version = "0.6.7"
+version = "0.6.8"
 description = "La Estantería: lee tus cómics, manga y libros de El Archivador"
 authors = ["Iker Lorente"]
 license = "PolyForm-Noncommercial-1.0.0"

@@ -24,8 +24,8 @@ importers:
         specifier: ^2.2.0
         version: 2.5.0
       estanteria-viewer:
-        specifier: github:ikerlorente11/estanteria#38b4d5183c4198c205ecfdbb570f8b1cede7db5e&path:viewer
-        version: https://codeload.github.com/ikerlorente11/estanteria/tar.gz/38b4d5183c4198c205ecfdbb570f8b1cede7db5e#path:viewer(vue@3.5.45(typescript@5.9.3))
+        specifier: github:ikerlorente11/estanteria#d41c9bd6237b9f2e15b3f52e7e976a4e0ebe641b&path:viewer
+        version: https://codeload.github.com/ikerlorente11/estanteria/tar.gz/d41c9bd6237b9f2e15b3f52e7e976a4e0ebe641b#path:viewer(vue@3.5.45(typescript@5.9.3))
       pdfjs-dist:
         specifier: 4.10.38
         version: 4.10.38
@@ -559,8 +559,8 @@ packages:
     engines: {node: '>=18'}
     hasBin: true
 
-  estanteria-viewer@https://codeload.github.com/ikerlorente11/estanteria/tar.gz/38b4d5183c4198c205ecfdbb570f8b1cede7db5e#path:viewer:
-    resolution: {path: viewer, tarball: https://codeload.github.com/ikerlorente11/estanteria/tar.gz/38b4d5183c4198c205ecfdbb570f8b1cede7db5e}
+  estanteria-viewer@https://codeload.github.com/ikerlorente11/estanteria/tar.gz/d41c9bd6237b9f2e15b3f52e7e976a4e0ebe641b#path:viewer:
+    resolution: {path: viewer, tarball: https://codeload.github.com/ikerlorente11/estanteria/tar.gz/d41c9bd6237b9f2e15b3f52e7e976a4e0ebe641b}
     version: 0.3.0
     peerDependencies:
       vue: ^3.4.0
@@ -1051,7 +1051,7 @@ snapshots:
       '@esbuild/win32-ia32': 0.25.12
       '@esbuild/win32-x64': 0.25.12
 
-  estanteria-viewer@https://codeload.github.com/ikerlorente11/estanteria/tar.gz/38b4d5183c4198c205ecfdbb570f8b1cede7db5e#path:viewer(vue@3.5.45(typescript@5.9.3)):
+  estanteria-viewer@https://codeload.github.com/ikerlorente11/estanteria/tar.gz/d41c9bd6237b9f2e15b3f52e7e976a4e0ebe641b#path:viewer(vue@3.5.45(typescript@5.9.3)):
     dependencies:
       pdfjs-dist: 4.10.38
       vue: 3.5.45(typescript@5.9.3)
