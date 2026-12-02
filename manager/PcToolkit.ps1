@@ -130,7 +130,7 @@ $app.Add_DispatcherUnhandledException({
 
 $win = ConvertFrom-Xaml (Get-Content (Join-Path $PSScriptRoot 'flyout.xaml') -Raw -Encoding UTF8)
 $ui = @{}
-foreach ($n in 'Root', 'Anim', 'Slide', 'BackButton', 'Logo', 'HeaderTitle', 'ViewButton', 'SettingsButton', 'Banner', 'BannerText', 'Scroll', 'Page') { $ui[$n] = $win.FindName($n) }
+foreach ($n in 'Root', 'Anim', 'Slide', 'BackButton', 'Logo', 'HeaderTitle', 'ViewButton', 'SettingsButton', 'CloseButton', 'Banner', 'BannerText', 'Scroll', 'Page') { $ui[$n] = $win.FindName($n) }
 # Imagen cargada en memoria (OnLoad) para no dejar el archivo bloqueado durante las actualizaciones
 $logo = New-Object Windows.Media.Imaging.BitmapImage
 $logo.BeginInit()
@@ -195,8 +195,15 @@ function Hide-Flyout {
     $script:hiddenAt = Get-Date
 }
 
+# Icono de la bandeja: si el panel está delante, lo cierra; si está detrás de otras ventanas, lo trae delante; si
+# está cerrado, lo abre. Al pulsar el icono el panel ya ha perdido el foco: cuenta como «delante» si lo tenía hace
+# nada.
+$script:deactivatedAt = [datetime]::MinValue
 function Switch-Flyout {
-    if ($win.IsVisible) { Hide-Flyout }
+    if ($win.IsVisible) {
+        if ($win.IsActive -or ((Get-Date) - $script:deactivatedAt).TotalMilliseconds -lt 400) { Hide-Flyout }
+        else { $win.Activate() }
+    }
     elseif (((Get-Date) - $script:hiddenAt).TotalMilliseconds -gt 300) { Show-Flyout }   # el clic que lo acaba de cerrar no lo reabre
 }
 
@@ -205,7 +212,10 @@ function Exit-Manager {
     $app.Shutdown()
 }
 
-$win.Add_Deactivated({ Hide-Flyout })
+# No se cierra al pulsar fuera: con su botón, con Esc o con el icono de la bandeja. Como ya no desaparece solo,
+# tampoco está siempre encima y sale en la barra de tareas, como una ventana normal.
+$win.Add_Deactivated({ $script:deactivatedAt = Get-Date })
+$ui.CloseButton.Add_Click({ Hide-Flyout })
 $win.Add_SizeChanged({ Move-Flyout })
 $win.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Escape') { Hide-Flyout } })
 
@@ -1576,6 +1586,7 @@ $ui.SettingsButton.Add_Click({ if ($script:page -eq 'settings') { Show-Home -Qui
 $iconPath = Join-Path $PSScriptRoot '..\assets\pc-toolkit.ico'
 $tray = New-Object Windows.Forms.NotifyIcon
 $tray.Icon = New-Object Drawing.Icon($iconPath, [Windows.Forms.SystemInformation]::SmallIconSize)
+try { $win.Icon = [Windows.Media.Imaging.BitmapFrame]::Create([Uri]$iconPath) } catch {}   # el de la barra de tareas
 $tray.Text = 'PC Toolkit'
 $tray.Add_MouseUp({ Switch-Flyout })
 $tray.Visible = $true

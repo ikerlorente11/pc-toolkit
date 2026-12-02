@@ -66,7 +66,10 @@ configuración de los auriculares.
 Pulsa el icono de PC Toolkit en la bandeja del sistema: se abre un panel abajo a
 la derecha, como el de PowerToys (redondeado, con fondo de cristal en Windows 11 y
 el tema y color de acento de tu Windows). También está en el menú Inicio y, por
-defecto, arranca con Windows.
+defecto, arranca con Windows. No se cierra al pulsar fuera: se cierra con su botón
+**×**, con **Esc** o con el mismo icono (sigue en la bandeja). Mientras está abierto
+sale en la barra de tareas como cualquier ventana; si queda detrás de otras, el
+icono de la bandeja lo trae delante.
 
 - **Instaladas**: interruptor para activarlas o desactivarlas sin desinstalarlas;
   pulsa una para entrar en sus ajustes, ver su registro o desinstalarla.
