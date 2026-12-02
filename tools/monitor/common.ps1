@@ -26,7 +26,7 @@ $script:MonitorSensorsTask = 'PcToolkitMonitorSensors'
 $script:MonitorProgramDir  = Join-Path $env:ProgramFiles 'PC Toolkit\Monitor'
 # Versión de lo que instala Setup.ps1: si la instalada es anterior, install.ps1 lo repite (con UAC).
 # Súbela al cambiar SensorHost.ps1, FrameStats.cs o las versiones de LibreHardwareMonitor / PresentMon.
-$script:MonitorSetupVersion = 1
+$script:MonitorSetupVersion = 2
 
 # Grupos (en este orden en la ventana) y su color
 $script:MonitorGroups = [ordered]@{

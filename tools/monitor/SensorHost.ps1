@@ -48,12 +48,35 @@ function Get-Sensors($Hardware) {
 
 function Format-Number($Value, [string]$Format = '0.0') { ([double]$Value).ToString($Format, $Inv) }
 
+# Ventilador de los ThinkPad: no lo publica Windows ni lo ve LibreHardwareMonitor; lo lleva el controlador
+# interno (EC) de Lenovo, que da las rpm en sus registros 0x84 (bajo) y 0x85 (alto). Solo se LEE, con la clase de
+# LibreHardwareMonitor que habla con el EC por el protocolo de ACPI y su candado (como TPFanControl).
+$script:thinkPad = $false
+try { $script:thinkPad = [string](Get-CimInstance Win32_ComputerSystemProduct).Version -match 'ThinkPad' } catch {}
+$script:ecFailed = $false
+function Read-ThinkPadFan {
+    if (-not $script:thinkPad -or $script:ecFailed) { return $null }
+    try {
+        $ec = New-Object LibreHardwareMonitor.Hardware.Motherboard.Lpc.EC.WindowsEmbeddedControllerIO
+        try {
+            $data = New-Object byte[] 2
+            $ec.Read([uint16[]]@(0x84, 0x85), $data)
+            $rpm = [int]$data[0] + 256 * [int]$data[1]
+            if ($rpm -lt 12000) { return $rpm }   # 0xFFFF y valores raros: lectura mala
+        } finally { $ec.Dispose() }
+    } catch {
+        $script:ecFailed = $true
+        Write-HostLog "No se puede leer el ventilador del ThinkPad: $($_.Exception.Message)"
+    }
+    $null
+}
+
 try {
     Add-Type -Path (Join-Path $PSScriptRoot 'FrameStats.cs')
     [void][Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'lhm\LibreHardwareMonitorLib.dll'))
     $frames = New-Object PcToolkit.Monitor.FrameStats
     $presentMon = Join-Path $PSScriptRoot 'PresentMon.exe'
-    Write-HostLog 'Sensores en marcha'
+    Write-HostLog "Sensores en marcha$(if ($script:thinkPad) { ' (ThinkPad: ventilador por el EC)' })"
 
     while ($true) {
         $req = Read-Request
@@ -113,6 +136,7 @@ try {
             }
             if ($script:diskTemp) { $o.Add("disk.temp=$(Format-Number $script:diskTemp)") }
             if ($script:fanMax) { $o.Add("fan=$(Format-Number $script:fanMax '0')") }
+            elseif ($needFan) { $rpm = Read-ThinkPadFan; if ($null -ne $rpm) { $o.Add("fan=$rpm") } }   # 0 rpm: parado
             $script:diskTemp = 0; $script:fanMax = 0
         }
 

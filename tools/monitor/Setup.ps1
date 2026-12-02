@@ -14,7 +14,7 @@ New-Item -ItemType Directory -Force -Path $DataDir | Out-Null
 $errFile = Join-Path $DataDir 'elevated-error.txt'
 Remove-Item $errFile -ErrorAction SilentlyContinue
 
-$SetupVersion = 1   # = $script:MonitorSetupVersion de common.ps1
+$SetupVersion = 2   # = $script:MonitorSetupVersion de common.ps1
 $Downloads = @{
     Lhm        = @{ Url = 'https://github.com/LibreHardwareMonitor/LibreHardwareMonitor/releases/download/v0.9.6/LibreHardwareMonitor.zip'
                     Sha = '086d9f1b5a99e643edc2cfaaac16051685b551e4c5ac0b32a57c58c0e529c001' }
