@@ -287,6 +287,9 @@ struct OfflineProgress {
     total: usize,
     path: Option<String>,
     error: Option<String>,
+    /// the song that could not be copied, and why (the page lists them in Descargas)
+    failed: Option<String>,
+    reason: Option<String>,
 }
 
 /// Which of these cloud paths have a copy on this PC.
@@ -333,7 +336,7 @@ fn copy_queue<R: Runtime>(app: AppHandle<R>) {
             }
         };
         let Some(path) = next else { return };
-        let error = copy_one(&app, &path).err();
+        let error = copy_retrying(&app, &path).err();
         let (done, total) = {
             let offline = app.state::<Offline>();
             let mut q = offline.queue.lock().unwrap();
@@ -342,38 +345,73 @@ fn copy_queue<R: Runtime>(app: AppHandle<R>) {
             (q.1, q.2)
         };
         let ok = error.is_none();
+        if let Some(e) = &error {
+            eprintln!("copia fallida: {path}: {e}");
+        }
         let _ = app.emit("offline-progress", OfflineProgress {
             done, total, path: ok.then(|| path.clone()),
-            error: error.map(|e| format!("No se pudo guardar «{}»: {e}", path.rsplit('/').next().unwrap_or(&path))),
+            error: error.as_ref().map(|e| format!("No se pudo guardar «{}»: {e}", path.rsplit('/').next().unwrap_or(&path))),
+            failed: (!ok).then(|| path.clone()),
+            reason: error,
         });
     }
 }
 
+/// Why a copy failed, in words: a cut of the network (worth trying again) or an answer that would be the same.
+enum CopyError {
+    Cut(String),
+    Final(String),
+}
+
+/// A copy, tried again twice (after 2 and 6 s) when the network cuts it.
+fn copy_retrying<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<(), String> {
+    let mut wait = 2;
+    for attempt in 1..=3 {
+        match copy_one(app, path) {
+            Ok(()) => return Ok(()),
+            Err(CopyError::Final(e)) => return Err(e),
+            Err(CopyError::Cut(e)) if attempt == 3 => return Err(e),
+            Err(CopyError::Cut(_)) => {
+                std::thread::sleep(Duration::from_secs(wait));
+                wait *= 3;
+            }
+        }
+    }
+    unreachable!()
+}
+
 /// One song from the cloud to its place in the music folder (through a `.part`, so a cut copy is never taken for one).
-fn copy_one<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<(), String> {
-    let target = crate::engine::music_path(app, path).ok_or("fuera de la música")?;
+fn copy_one<R: Runtime>(app: &AppHandle<R>, path: &str) -> Result<(), CopyError> {
+    use CopyError::{Cut, Final};
+    let target = crate::engine::music_path(app, path).ok_or(Final("está fuera de la carpeta de música".into()))?;
     if target.is_file() {
         return Ok(());
     }
     let (url, auth) = {
         let cloud = app.state::<Cloud>();
         let guard = cloud.0.lock().unwrap();
-        let conn = guard.as_ref().ok_or("sin servidor conectado")?;
+        let conn = guard.as_ref().ok_or(Final("sin servidor conectado".into()))?;
         (url_of(conn, path), conn.auth.clone())
     };
-    let res = agent().get(&url).set("Authorization", &auth).timeout(Duration::from_secs(600)).call().map_err(|e| e.to_string())?;
+    let res = match agent().get(&url).set("Authorization", &auth).timeout(Duration::from_secs(600)).call() {
+        Ok(r) => r,
+        Err(ureq::Error::Status(404, _)) => return Err(Final("ya no está en la nube (se movió o se borró)".into())),
+        Err(ureq::Error::Status(401, _)) => return Err(Final("la nube no acepta tu contraseña de aplicación".into())),
+        Err(ureq::Error::Status(code, _)) => return Err(Final(format!("la nube respondió {code}"))),
+        Err(ureq::Error::Transport(_)) => return Err(Cut("sin conexión con la nube".into())),
+    };
     if let Some(dir) = target.parent() {
-        fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        fs::create_dir_all(dir).map_err(|e| Final(format!("no se pudo crear la carpeta: {e}")))?;
     }
     let part = target.with_extension("part");
-    let mut out = fs::File::create(&part).map_err(|e| e.to_string())?;
+    let mut out = fs::File::create(&part).map_err(|e| Final(format!("no se pudo crear el archivo: {e}")))?;
     let copied = std::io::copy(&mut res.into_reader(), &mut out);
     drop(out);
     if let Err(e) = copied {
         let _ = fs::remove_file(&part);
-        return Err(e.to_string());
+        return Err(Cut(format!("se cortó la copia: {e}")));
     }
-    fs::rename(&part, &target).map_err(|e| e.to_string())
+    fs::rename(&part, &target).map_err(|e| Final(format!("no se pudo dejar en su sitio: {e}")))
 }
 
 /// Takes these songs out of the queue of copies (none given: all of it); the one being copied now finishes.
@@ -391,7 +429,7 @@ pub fn offline_cancel<R: Runtime>(app: AppHandle<R>, paths: Vec<String>) {
         q.2 = q.1 + q.0.len() + copying;
         (q.1, q.2)
     };
-    let _ = app.emit("offline-progress", OfflineProgress { done, total, path: None, error: None });
+    let _ = app.emit("offline-progress", OfflineProgress { done, total, path: None, error: None, failed: None, reason: None });
 }
 
 /// Removes the copies (the cloud keeps the songs) and the folders they leave empty (a cover at most).

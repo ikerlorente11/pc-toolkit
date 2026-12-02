@@ -103,6 +103,13 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.6.3</h3>
+        <ul class="rd-news">
+          <li>Conectada a un servidor, abre al momento con tus listas como las dejaste (también sin conexión, con lo guardado en este equipo) y luego se pone al día; las listas largas se abren al instante.</li>
+          <li>Buscador más cómodo: «Recientes» al tocar la caja y vuelve a tu última búsqueda.</li>
+          <li>Lo que no se pudo guardar en este equipo sale en Descargas con el motivo y «Reintentar»; si se corta la red, se reintenta solo.</li>
+          <li>Una canción que añades a una lista sale con las demás.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.6.2</h3>
         <ul class="rd-news">
           <li>Artistas: ▶, aleatorio y «Populares» también en los que Deezer no tiene «más escuchadas» (los nuevos, los de solo sencillos), sin tener nada suyo; y «Canciones» es toda su discografía, no solo lo descargado.</li>

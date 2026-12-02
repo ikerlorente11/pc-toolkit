@@ -37,6 +37,32 @@ export async function savedConnection(): Promise<Connection | null> {
 
 const account = (c: Connection) => `${c.username}@${new URL(c.url).host}`
 
+/** What the server said of itself the last time (where its cloud and its soundlift are), to open with it at once. */
+const INFO = 'server.info'
+interface Info { name?: string; cloud?: string; webdav?: string; soundlift?: string | null }
+
+function build(connection: Connection, secret: string, info: Info): Server {
+  const auth = Api.basic(connection.username, secret)
+  const api = new Api(connection.url, auth)
+  api.fetch = (input, init) => tauriFetch(input, init)
+  const sl = new Soundlift(info.soundlift || '', auth)
+  sl.fetch = api.fetch
+  return { connection, api, sl }
+}
+
+/** The saved server at once, without asking it anything (also without connection): its pages show what was kept of
+ *  them, and the songs kept on this PC play. [connect] checks it after. null when it cannot be (not connected yet with
+ *  this version, a password from before the app's own, or none). */
+export async function resume(c: Connection): Promise<Server | null> {
+  const s = await file()
+  const info = await s.get<Info>(INFO)
+  if (!info?.webdav || !(await s.get<boolean>('server.app'))) return null
+  const secret = await invoke<string | null>('secret_get', { account: account(c) }).catch(() => null)
+  if (!secret) return null
+  await invoke('cloud_set', { webdav: info.webdav, user: c.username, password: secret })
+  return build({ ...c, url: c.url.trim().replace(/\/+$/, '') }, secret, info)
+}
+
 /** An app password of this app in the cloud (OpenCloud's /auth-app/tokens), made with the user's normal one. */
 async function mintAppPassword(cloud: string, username: string, password: string, device: string): Promise<string> {
   const q = new URLSearchParams({ label: `El Reproductor · ${device}`.slice(0, 100), expiry: '8760h' })
@@ -64,7 +90,7 @@ export async function connect(c: Connection, password?: string, device = 'Escrit
   let secret = password ?? ((await invoke<string | null>('secret_get', { account: account(connection) }).catch(() => null)) || '')
   if (!secret) throw Object.assign(new Error('vuelve a escribir tu contraseña'), { status: 401 })
   let fresh = password !== undefined || !(await s.get<boolean>('server.app'))
-  let info: { name?: string; cloud?: string; webdav?: string; soundlift?: string | null; local?: boolean }
+  let info: Info
   try {
     const res = await tauriFetch(`${url}/api/info`)
     info = await res.json()
@@ -73,9 +99,8 @@ export async function connect(c: Connection, password?: string, device = 'Escrit
   }
   if (info.name !== 'reproductor' || !info.webdav) throw new Error('esa dirección no es un servidor de El Reproductor')
   if (fresh) secret = await mintAppPassword(info.cloud || info.webdav.replace(/\/remote\.php\/webdav$/, ''), connection.username, secret, device)
-  const auth = Api.basic(connection.username, secret)
-  const api = new Api(url, auth)
-  api.fetch = (input, init) => tauriFetch(input, init)
+  const server = build(connection, secret, info)
+  const { api } = server
   let status: { connected: boolean }
   try {
     status = await api.cloud()
@@ -86,8 +111,7 @@ export async function connect(c: Connection, password?: string, device = 'Escrit
   }
   if (!status.connected) await api.connectCloud(secret)
   await invoke('cloud_set', { webdav: info.webdav, user: connection.username, password: secret })
-  const sl = new Soundlift(info.soundlift || '', auth)
-  sl.fetch = api.fetch
+  await s.set(INFO, { cloud: info.cloud, webdav: info.webdav, soundlift: info.soundlift || '' })
   if (fresh) {
     await s.set('server.url', url)
     await s.set('server.username', connection.username)
@@ -96,7 +120,7 @@ export async function connect(c: Connection, password?: string, device = 'Escrit
     await s.set('server.app', true)
     fresh = false
   }
-  return { connection, api, sl }
+  return server
 }
 
 export async function disconnect(c: Connection): Promise<void> {
@@ -105,6 +129,7 @@ export async function disconnect(c: Connection): Promise<void> {
   await s.delete('server.username')
   await s.delete('server.name')
   await s.delete('server.app')
+  await s.delete(INFO)
   await invoke('secret_delete', { account: account(c) }).catch(() => {})
   await invoke('cloud_set', {})
 }

@@ -30,7 +30,7 @@ import { desktopEngine } from './lib/engine'
 import { startMedia } from './lib/media'
 import { desktopMini } from './lib/mini'
 import { desktopOffline } from './lib/offline'
-import { connect, disconnect, savedConnection, type Connection, type Server } from './lib/server'
+import { connect, disconnect, resume, savedConnection, type Connection, type Server } from './lib/server'
 import SettingsView from './SettingsView.vue'
 import UpdateBanner from './UpdateBanner.vue'
 
@@ -93,6 +93,18 @@ const mode = computed(() => (server.value ? 'server' : local.value ? 'local' : '
 async function connectServer(c: Connection, password: string) {
   server.value = await connect(c, password, me.name)
   serverError.value = ''
+}
+/** The saved server asked (where its cloud is, the app's password still good). Opened already: it stays even without
+ *  connection (its pages say so); only a password no longer good takes it away, to write it again in Ajustes. */
+async function checkServer(saved: Connection, opened: Server | null) {
+  try {
+    const checked = await connect(saved, undefined, me.name)
+    if (!opened) server.value = checked
+  } catch (err: any) {
+    serverError.value = `No se pudo conectar con ${saved.url}: ${err?.message || err}`
+    savedServer.value = saved
+    if (opened && err?.status === 401 && server.value === opened) server.value = null
+  }
 }
 async function disconnectServer() {
   if (server.value) await disconnect(server.value.connection)
@@ -170,16 +182,15 @@ onMounted(async () => {
   window.addEventListener('popstate', onPop)
   document.addEventListener('click', onLink, true)
   version.value = await getVersion().catch(() => '')
+  // the server saved, if any (else the engine of this PC, if installed): at once, as it was left (its lists, what is
+  // kept on this PC), also without connection; then it is checked
+  const saved = await savedConnection().catch(() => null)
+  const quick = saved ? await resume(saved).catch(() => null) : null
+  if (quick) server.value = quick
+  const checked = saved ? checkServer(saved, quick) : null
   await device.start().catch((err) => { device.state.error = String(err) })
   remotes.start()
-  // the server saved, if any (else the engine of this PC, if installed)
-  const saved = await savedConnection().catch(() => null)
-  if (saved) {
-    try { server.value = await connect(saved, undefined, me.name) } catch (err: any) {
-      serverError.value = `No se pudo conectar con ${saved.url}: ${err?.message || err}`
-      savedServer.value = saved
-    }
-  }
+  await checked
   if ((await engine.refresh().catch(() => null))?.installed && !server.value) startLocal()
   const launched = await invoke<string | null>('launch_path')
   if (launched) playPath(launched)
