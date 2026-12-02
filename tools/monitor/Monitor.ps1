@@ -186,18 +186,39 @@ function Build-Overlay {
         $t.Foreground = $Dim; $t.FontSize = $fs
         [void]$rows.Children.Add($t)
     }
+    # Una línea por grupo: una tabla, para que cada columna (el 1.er dato de cada grupo, el 2.º...) empiece a la
+    # misma altura en todas las filas. Todo en una fila: grupo tras grupo.
+    $vertical = $p.Layout -ne 'horizontal'
+    if ($vertical) {
+        $table = New-Object Windows.Controls.Grid
+        $cols = 1
+        foreach ($gk in $groups) { $cols = [Math]::Max($cols, 1 + @($p.Metrics | Where-Object { $script:MonitorMetrics[$_].Group -eq $gk }).Count) }
+        for ($c = 0; $c -lt $cols; $c++) {
+            $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = [Windows.GridLength]::Auto
+            [void]$table.ColumnDefinitions.Add($cd)
+        }
+        [void]$rows.Children.Add($table)
+    }
     for ($gi = 0; $gi -lt $groups.Count; $gi++) {
         $g = $script:MonitorGroups[$groups[$gi]]
-        $line = New-Object Windows.Controls.StackPanel
-        $line.Orientation = 'Horizontal'
-        $line.Margin = if ($p.Layout -eq 'horizontal') { if ($gi -lt $groups.Count - 1) { '0,0,16,0' } else { '0' } } else { '0,1,0,1' }
+        if ($vertical) {
+            $rd = New-Object Windows.Controls.RowDefinition; $rd.Height = [Windows.GridLength]::Auto
+            [void]$table.RowDefinitions.Add($rd)
+            $line = $table
+        } else {
+            $line = New-Object Windows.Controls.StackPanel
+            $line.Orientation = 'Horizontal'
+            $line.Margin = if ($gi -lt $groups.Count - 1) { '0,0,16,0' } else { '0' }
+        }
+        $col = 0
         $label = New-Object Windows.Controls.TextBlock
         $label.Text = $g.Label
         $label.Foreground = New-Brush $g.Color
         $label.FontWeight = 'Bold'
         $label.FontSize = $fs * 0.82
         $label.VerticalAlignment = 'Center'
-        if ($p.Layout -ne 'horizontal') { $label.Width = $fs * 3.3 }
+        if ($vertical) { $label.Margin = '0,1,6,1'; [Windows.Controls.Grid]::SetRow($label, $gi); [Windows.Controls.Grid]::SetColumn($label, $col) }
+        $col++
         $tip = New-Tip $g.Name $g.Help
         $script:tips["group:$($groups[$gi])"] = $tip
         Set-TipOn $label $tip "group:$($groups[$gi])"
@@ -206,7 +227,9 @@ function Build-Overlay {
             $d = $script:MonitorMetrics[$id]
             if ($d.Group -ne $groups[$gi] -or $p.Metrics -notcontains $id) { continue }
             $tb = New-Object Windows.Controls.TextBlock
-            $tb.Margin = '8,0,0,0'
+            $tb.Margin = if ($vertical) { '8,1,4,1' } else { '8,0,0,0' }
+            if ($vertical) { [Windows.Controls.Grid]::SetRow($tb, $gi); [Windows.Controls.Grid]::SetColumn($tb, $col) }
+            $col++
             $tb.FontSize = $fs
             $tb.VerticalAlignment = 'Center'
             [Windows.Documents.Typography]::SetNumeralAlignment($tb, 'Tabular')
@@ -226,7 +249,7 @@ function Build-Overlay {
             [void]$line.Children.Add($tb)
             $script:cells[$id] = @{ Num = $num; Unit = $unit; Pre = $pre; Def = $d }
         }
-        [void]$rows.Children.Add($line)
+        if (-not $vertical) { [void]$rows.Children.Add($line) }
     }
 }
 

@@ -341,10 +341,10 @@ if ($script:MonitorEditing) {
         $ids = @($p.Metrics | Where-Object { $script:MonitorMetrics.Contains($_) })
         $groups = @($script:MonitorGroups.Keys | Where-Object { $g = $_; $ids | Where-Object { $script:MonitorMetrics[$_].Group -eq $g } } |
             ForEach-Object { $script:MonitorGroups[$_].Name })
-        $what = if ($ids.Count) { "$($groups -join ', ')  ·$([char]0xA0)$($ids.Count)$([char]0xA0)$(if ($ids.Count -eq 1) { 'dato' } else { 'datos' })" }
+        $count = if ($ids.Count -eq 1) { '1 dato' } else { "$($ids.Count) datos" }
         $shown = @($ids | ForEach-Object { "$($script:MonitorGroups[$script:MonitorMetrics[$_].Group].Name) $($script:MonitorMetrics[$_].Name.ToLower())" })
         $row.FindName('T').Text = if ($on) { "$($p.Name)  ·  se ve ahora" } else { $p.Name }
-        $row.FindName('D').Text = "$(if ($what) { $what } else { 'Sin datos' })`n$keys"
+        $row.FindName('D').Text = if ($ids.Count) { "$($groups -join ', ')`n$count  ·  $keys" } else { "Sin datos`n$keys" }
         $row.ToolTip = if ($shown.Count) { "$($p.Name): $($shown -join ', ')" } else { $p.Name }
         $show = $row.FindName('Show')
         $show.Content = if ($on) { 'Ocultar' } else { 'Mostrar' }

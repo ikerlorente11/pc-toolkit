@@ -10,6 +10,9 @@
   <SolidColorBrush x:Key="CardHoverBrush" Color="@CardHover@"/>
   <SolidColorBrush x:Key="StrokeBrush"    Color="@Stroke@"/>
   <SolidColorBrush x:Key="SubtleBrush"    Color="@Subtle@"/>
+  <SolidColorBrush x:Key="ButtonBrush"    Color="@Button@"/>
+  <SolidColorBrush x:Key="ButtonHoverBrush" Color="@ButtonHover@"/>
+  <SolidColorBrush x:Key="ButtonStrokeBrush" Color="@ButtonStroke@"/>
   <SolidColorBrush x:Key="AccentBrush"    Color="@Accent@"/>
   <SolidColorBrush x:Key="AccentHoverBrush" Color="@AccentHover@"/>
   <SolidColorBrush x:Key="OnAccentBrush"  Color="@OnAccent@"/>
@@ -142,7 +145,8 @@
   </Style>
 
   <!-- Botones -->
-  <Style x:Key="SubtleButton" TargetType="Button">
+  <!-- Sin fondo: filas de listas, cabeceras de grupo y botones de icono -->
+  <Style x:Key="PlainButton" TargetType="Button">
     <Setter Property="Background" Value="Transparent"/>
     <Setter Property="Foreground" Value="{StaticResource TextBrush}"/>
     <Setter Property="FontSize" Value="13"/>
@@ -171,7 +175,33 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+  <!-- Botón normal: con fondo y borde, para que se vea que se puede pulsar (las acciones de las tarjetas,
+       los desplegables...) -->
+  <Style x:Key="SubtleButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
+    <Setter Property="Background" Value="{StaticResource ButtonBrush}"/>
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Button">
+          <Border x:Name="Bd" Background="{TemplateBinding Background}" BorderBrush="{StaticResource ButtonStrokeBrush}"
+                  BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+            <ContentPresenter HorizontalAlignment="{TemplateBinding HorizontalContentAlignment}" VerticalAlignment="Center"/>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Bd" Property="Background" Value="{StaticResource ButtonHoverBrush}"/>
+            </Trigger>
+            <Trigger Property="IsPressed" Value="True">
+              <Setter TargetName="Bd" Property="Opacity" Value="0.7"/>
+            </Trigger>
+            <Trigger Property="IsEnabled" Value="False">
+              <Setter Property="Opacity" Value="0.4"/>
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style x:Key="AccentButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
     <Setter Property="Background" Value="{StaticResource AccentBrush}"/>
     <Setter Property="Foreground" Value="{StaticResource OnAccentBrush}"/>
     <Setter Property="Template">
@@ -195,7 +225,7 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource SubtleButton}">
+  <Style x:Key="IconButton" TargetType="Button" BasedOn="{StaticResource PlainButton}">
     <Setter Property="FontFamily" Value="{StaticResource IconFont}"/>
     <Setter Property="FontSize" Value="14"/>
     <Setter Property="Width" Value="32"/>

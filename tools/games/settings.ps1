@@ -185,7 +185,7 @@ $pick.Add_Click({
         $known = @((Get-GamesConfig).Games | ForEach-Object Exe)
         foreach ($p in (Get-WindowedPrograms | Where-Object { $known -notcontains $_.Exe })) {
             $item = New-Ui @'
-<Button Style="{StaticResource SubtleButton}" Padding="8,5" HorizontalContentAlignment="Stretch" Margin="0,1,0,0">
+<Button Style="{StaticResource PlainButton}" Padding="8,5" HorizontalContentAlignment="Stretch" Margin="0,1,0,0">
   <StackPanel>
     <TextBlock x:Name="T" FontSize="12.5" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis"/>
     <TextBlock x:Name="D" Style="{StaticResource Caption}"/>

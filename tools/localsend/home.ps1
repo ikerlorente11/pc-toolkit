@@ -22,8 +22,13 @@ $row = New-Ui @'
       <TextBlock Text="Enviar" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
     </StackPanel>
   </Button>
-  <Button x:Name="Open" Grid.Column="2" Style="{StaticResource IconButton}" Content="&#xE8A7;" FontSize="12" Width="28" Height="28"
-          VerticalAlignment="Center" AutomationProperties.Name="Abrir LocalSend" ToolTip="Abrir LocalSend"/>
+  <Button x:Name="Open" Grid.Column="2" Style="{StaticResource SubtleButton}" Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center"
+          AutomationProperties.Name="Abrir LocalSend" ToolTip="Abrir LocalSend">
+    <StackPanel Orientation="Horizontal">
+      <TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" FontSize="12"/>
+      <TextBlock Text="Abrir" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
+    </StackPanel>
+  </Button>
 </Grid>
 '@
 if ($running) {

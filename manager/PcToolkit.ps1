@@ -104,9 +104,11 @@ function Get-AccentColor {
 $accent = Get-AccentColor
 $T = if ($dark) {
     @{ Text = '#FFFFFF'; Sub = '#C5FFFFFF'; Card = '#10FFFFFF'; CardHover = '#1AFFFFFF'; Stroke = '#14FFFFFF'; Subtle = '#15FFFFFF'
+       Button = '#1CFFFFFF'; ButtonHover = '#2CFFFFFF'; ButtonStroke = '#1CFFFFFF'
        OnAccent = '#000000'; Danger = '#FF99A4'; Ok = '#6CCB5F'; Warn = '#FCE100'; Osd = '#FF2C2C2C'; Tint = $(if ($glass) { '#30202020' } else { '#FF202020' }) }
 } else {
     @{ Text = '#1A1A1A'; Sub = '#A0000000'; Card = '#B3FFFFFF'; CardHover = '#80F6F6F6'; Stroke = '#12000000'; Subtle = '#0D000000'
+       Button = '#F2FFFFFF'; ButtonHover = '#FFF8F8F8'; ButtonStroke = '#22000000'
        OnAccent = '#FFFFFF'; Danger = '#C42B1C'; Ok = '#0F7B0F'; Warn = '#9D5D00'; Osd = '#FFF9F9F9'; Tint = $(if ($glass) { '#40F3F3F3' } else { '#FFF3F3F3' }) }
 }
 $T.Accent      = "#FF$accent"
@@ -305,7 +307,7 @@ function New-ChoiceRow([string]$Title, [string]$Detail, [bool]$Selected, [script
 
 # Versión pequeña (sin tarjeta) para listas dentro de otra tarjeta, como la portada
 $CompactChoiceXaml = @'
-<Button Style="{StaticResource SubtleButton}" Padding="8,5" HorizontalContentAlignment="Stretch" Margin="0,1,0,0">
+<Button Style="{StaticResource PlainButton}" Padding="8,5" HorizontalContentAlignment="Stretch" Margin="0,1,0,0">
   <Grid>
     <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
     <Grid Width="14" Height="14" VerticalAlignment="Center">
@@ -581,7 +583,7 @@ function New-GroupHeader([string]$Key, [string]$Title, [int]$Count) {
 }
 
 $GroupHeaderXaml = @'
-<Button Style="{StaticResource SubtleButton}" HorizontalContentAlignment="Stretch" Padding="6,5" Margin="-2,10,0,4">
+<Button Style="{StaticResource PlainButton}" HorizontalContentAlignment="Stretch" Padding="6,5" Margin="-2,10,0,4">
   <StackPanel Orientation="Horizontal">
     <TextBlock x:Name="Chevron" Style="{StaticResource Icon}" FontSize="10" Width="14" Foreground="{StaticResource SubBrush}"/>
     <TextBlock x:Name="Title" FontSize="13" FontWeight="SemiBold" Margin="6,0,0,0" VerticalAlignment="Center"/>
@@ -643,6 +645,14 @@ function Get-ToolHomeBlock($Tool) {
     } catch { Write-ManagerLog "ERROR home.ps1 de $($Tool.id): $($_.Exception.Message)" }
 }
 
+# El bloque de la herramienta, separado de la cabecera de la tarjeta (icono, nombre y estado) por una línea
+function New-HomeBlockFrame($Block) {
+    if (-not $Block) { return }
+    $frame = New-Ui '<Border BorderBrush="{StaticResource StrokeBrush}" BorderThickness="0,1,0,0" Margin="0,10,0,0"/>'
+    $frame.Child = $Block
+    $frame
+}
+
 # --- Vista de lista: tarjetas anchas con descripción y el bloque home.ps1 de la herramienta ---
 
 function New-InstalledCard($Tool, [string]$State) {
@@ -674,7 +684,7 @@ function New-InstalledCard($Tool, [string]$State) {
     Set-UpdateNote $card.FindName('UpdateNote') $Tool
     Connect-ToolToggle $card.FindName('Toggle') $Tool $State
     if ($busy.ContainsKey($Tool.id)) { $card.FindName('Extra').Content = New-ProgressBar }
-    else { $card.FindName('Extra').Content = Get-ToolHomeBlock $Tool }
+    else { $card.FindName('Extra').Content = New-HomeBlockFrame (Get-ToolHomeBlock $Tool) }
     Connect-ToolOpen $card $Tool
     $card
 }
@@ -761,7 +771,7 @@ function New-InstalledTile($Tool, [string]$State) {
     else {
         # En el mosaico, el bloque de portada ocupa todo el ancho, sin sangría, y en vertical
         $block = Get-ToolHomeBlock $Tool
-        if ($block) { $tile.FindName('Extra').Content = ConvertTo-TileBlock $block }
+        if ($block) { $tile.FindName('Extra').Content = New-HomeBlockFrame (ConvertTo-TileBlock $block) }
     }
     Connect-ToolOpen $tile $Tool
     $tile
