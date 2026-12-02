@@ -344,6 +344,9 @@ alta, pocos FPS, batería baja...). La memoria y la de vídeo salen con su total
   tanto, para ver los cambios al momento.
 - **Dejar pasar los clics**: los clics van a lo que haya debajo (mientras tanto no se puede arrastrar).
 - **Actualizar cada** medio segundo, 1 o 2 segundos. Solo se lee lo que muestra el perfil.
+- **Solo lo que el PC sabe dar**: un dato que este PC no ha dado nunca (la batería en un sobremesa, el
+  ventilador de una gráfica que no lo dice...) no sale en la ventana, y aparece solo en cuanto llegue. Se
+  apunta en `data\monitor\seen.txt`, y el editor del perfil avisa de los que este PC aún no ha dado.
 
 Lo que se lee sin permisos: uso de CPU (y frecuencia), memoria, disco, red y batería con los contadores de
 Windows; uso de la GPU y VRAM de cualquier tarjeta, y en las **NVIDIA** también temperatura, consumo,
@@ -352,7 +355,8 @@ frecuencia y ventilador (NVML, del propio driver). Lo que necesita administrador
 
 - **Temperatura, consumo y frecuencia real de la CPU, ventiladores y temperatura de los discos** (y de las
   GPU que no son NVIDIA), con [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
-  (MPL 2.0) y su driver [PawnIO](https://pawnio.eu), que se instala con winget.
+  (MPL 2.0) y su driver [PawnIO](https://pawnio.eu), que se instala con winget. En los **ThinkPad**, cuyo
+  ventilador no ve LibreHardwareMonitor, las rpm se leen (solo leer) del controlador interno de Lenovo.
 - **FPS, tiempo por fotograma y 1 % más lentos** del programa en primer plano, con
   [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT). Si el programa no pinta nada (una
   ventana quieta), no hay FPS que medir y sale «–».

@@ -22,6 +22,9 @@ if (-not ('PcToolkit.Monitor.Sensors' -as [type])) {
 $script:MonitorDir  = $PSScriptRoot
 $script:MonitorData = Join-Path $env:LOCALAPPDATA 'PcToolkit\data\monitor'
 $script:MonitorConfigFile  = Join-Path $script:MonitorData 'config.json'
+# Datos que este PC ha dado alguna vez (uno por línea): los que nunca ha dado no salen en la ventana (un
+# sobremesa sin batería, una gráfica que no dice cómo va su ventilador...). Lo apunta la ventana al leerlos.
+$script:MonitorSeenFile    = Join-Path $script:MonitorData 'seen.txt'
 $script:MonitorSensorsTask = 'PcToolkitMonitorSensors'
 $script:MonitorProgramDir  = Join-Path $env:ProgramFiles 'PC Toolkit\Monitor'
 # Versión de lo que instala Setup.ps1: si la instalada es anterior, install.ps1 lo repite (con UAC).
@@ -174,6 +177,15 @@ function script:Invoke-MonitorElevated([string]$Script) {
         $msg = if (Test-Path $err) { (Get-Content $err -Raw -Encoding UTF8).Trim() } else { "código $($p.ExitCode)" }
         throw "No se pudo completar la parte con administrador: $msg"
     }
+}
+
+function script:Get-MonitorSeen {
+    $set = New-Object 'System.Collections.Generic.HashSet[string]'
+    [void]$set.Add('time')
+    if (Test-Path $script:MonitorSeenFile) {
+        foreach ($l in [IO.File]::ReadAllLines($script:MonitorSeenFile)) { if ($l.Trim()) { [void]$set.Add($l.Trim()) } }
+    }
+    , $set
 }
 
 function script:Write-MonitorLog([string]$Text) {

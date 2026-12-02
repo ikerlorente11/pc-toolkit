@@ -90,6 +90,7 @@ $Figure = [string][char]0x2007   # espacio del ancho de una cifra: los números 
 
 $script:stats   = @{}   # id -> @{ Min; Max }: desde que se abrió la ventana
 $script:lastVal = @{}   # id -> último valor (NaN si no hay)
+$script:seen = Get-MonitorSeen   # lo que este PC ha dado alguna vez: lo demás no se pinta
 $script:lastRaw = @{}   # lo último que dio el lector (para los totales: ram.total, gpu.vramTotal)
 $script:tips    = @{}   # id (o 'group:<grupo>') -> @{ Tip; Live }
 $script:fpsApp  = $null
@@ -179,10 +180,12 @@ function Build-Overlay {
     $rows.Orientation = if ($p.Layout -eq 'horizontal') { 'Horizontal' } else { 'Vertical' }
     $script:cells = @{}
     $script:tips = @{}
-    $groups = @($script:MonitorGroups.Keys | Where-Object { $g = $_; $p.Metrics | Where-Object { $script:MonitorMetrics[$_].Group -eq $g } })
+    # Solo lo que este PC sabe dar; lo demás se sigue leyendo y aparece en cuanto llegue un dato
+    $shown = @($p.Metrics | Where-Object { $script:seen.Contains($_) })
+    $groups = @($script:MonitorGroups.Keys | Where-Object { $g = $_; $shown | Where-Object { $script:MonitorMetrics[$_].Group -eq $g } })
     if (-not $groups) {
         $t = New-Object Windows.Controls.TextBlock
-        $t.Text = "$($p.Name): elige qué mostrar en PC Toolkit"
+        $t.Text = if ($p.Metrics) { "$($p.Name): leyendo datos..." } else { "$($p.Name): elige qué mostrar en PC Toolkit" }
         $t.Foreground = $Dim; $t.FontSize = $fs
         [void]$rows.Children.Add($t)
     }
@@ -194,7 +197,7 @@ function Build-Overlay {
     if ($vertical) {
         $table = New-Object Windows.Controls.Grid
         $slots = 0
-        foreach ($gk in $groups) { $slots = [Math]::Max($slots, @($p.Metrics | Where-Object { $script:MonitorMetrics[$_].Group -eq $gk }).Count) }
+        foreach ($gk in $groups) { $slots = [Math]::Max($slots, @($shown | Where-Object { $script:MonitorMetrics[$_].Group -eq $gk }).Count) }
         for ($c = 0; $c -lt 1 + 2 * $slots; $c++) {
             $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = [Windows.GridLength]::Auto
             [void]$table.ColumnDefinitions.Add($cd)
@@ -230,7 +233,7 @@ function Build-Overlay {
         [void]$line.Children.Add($label)
         foreach ($id in $script:MonitorMetrics.Keys) {
             $d = $script:MonitorMetrics[$id]
-            if ($d.Group -ne $groups[$gi] -or $p.Metrics -notcontains $id) { continue }
+            if ($d.Group -ne $groups[$gi] -or $shown -notcontains $id) { continue }
             $tip = New-Tip "$($g.Name): $($d.Name)" $d.Help
             $script:tips[$id] = $tip
             if ($vertical) {
@@ -345,9 +348,11 @@ function Update-Values {
     $script:lastRaw = $vals
     $hostVals = if ($script:hostWants) { Get-HostValues }
     $script:fpsApp = if ($hostVals) { $hostVals['fps.app'] }
-    foreach ($id in @($script:cells.Keys)) {
-        $c = $script:cells[$id]; $d = $c.Def
-        if ($id -eq 'time') { Set-CellNumber $c (Get-Date).ToString('HH:mm'); continue }
+    # Todo lo del perfil, también lo que aún no sale: si llega un dato nuevo para este PC, se apunta y se rehace
+    $newSeen = @()
+    foreach ($id in $script:profile.Metrics) {
+        $d = $script:MonitorMetrics[$id]
+        if (-not $d -or $id -eq 'time') { continue }
         $v = [double]::NaN
         if ($vals.ContainsKey($id)) { $v = $vals[$id] }
         # De la tarea elevada: lo suyo, la frecuencia real de la CPU y la temperatura de las GPU que no son NVIDIA
@@ -360,8 +365,22 @@ function Update-Values {
             $st = $script:stats[$id]
             if (-not $st) { $script:stats[$id] = @{ Min = $v; Max = $v } }
             else { if ($v -gt $st.Max) { $st.Max = $v }; if ($v -lt $st.Min) { $st.Min = $v } }
+            if ($script:seen.Add($id)) { $newSeen += $id }
         }
-        if ([double]::IsNaN($v)) {
+    }
+    if ($newSeen) {
+        try {
+            [void][IO.Directory]::CreateDirectory($script:MonitorData)
+            [IO.File]::AppendAllText($script:MonitorSeenFile, (($newSeen | ForEach-Object { "$_`r`n" }) -join ''))
+        } catch { Write-Error2 'apuntar los datos de este PC' $_ }
+        Build-Overlay
+        $script:posSig = $null   # cambia de tamaño: se recoloca contra su borde
+    }
+    foreach ($id in @($script:cells.Keys)) {
+        $c = $script:cells[$id]; $d = $c.Def
+        if ($id -eq 'time') { Set-CellNumber $c (Get-Date).ToString('HH:mm'); continue }
+        $v = $script:lastVal[$id]
+        if ($null -eq $v -or [double]::IsNaN($v)) {
             Set-CellNumber $c '–'
             $c.Num.Foreground = $Na
             continue

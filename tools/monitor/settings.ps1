@@ -160,6 +160,9 @@ if ($script:MonitorEditing) {
 
     # Datos, por grupos
     [void]$panel.Children.Add((New-SectionHeader 'Qué datos salen' 'Se ven en este orden, una línea por grupo (o todo seguido si eliges «Todo en una fila»).'))
+    # Lo que este PC nunca ha dado se avisa (solo si la ventana ya ha llegado a leer algo)
+    $seen = Get-MonitorSeen
+    $seenFile = Test-Path $script:MonitorSeenFile
     foreach ($g in $script:MonitorGroups.Keys) {
         $card = New-Ui '<Border Style="{StaticResource Card}" Padding="14,8,14,8"><StackPanel x:Name="List"/></Border>'
         $list = $card.FindName('List')
@@ -182,7 +185,9 @@ if ($script:MonitorEditing) {
 '@
             $row.FindName('T').Text = $d.Name
             $needsAdmin = $d.Host -and -not $setup
-            $row.FindName('D').Text = if ($needsAdmin) { "$($d.Help) Necesita activar las temperaturas y FPS." } else { $d.Help }
+            $row.FindName('D').Text = if ($needsAdmin) { "$($d.Help) Necesita activar las temperaturas y FPS." }
+                elseif ($seenFile -and -not $seen.Contains($id)) { "$($d.Help) Este PC no lo da todavía: no sale en la ventana hasta que lo dé." }
+                else { $d.Help }
             $toggle = $row.FindName('Toggle')
             $toggle.IsChecked = $edit.Metrics -contains $id
             $toggle.Tag = $id
