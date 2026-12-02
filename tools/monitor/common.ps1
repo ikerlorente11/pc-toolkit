@@ -30,42 +30,43 @@ $script:MonitorSetupVersion = 1
 
 # Grupos (en este orden en la ventana) y su color
 $script:MonitorGroups = [ordered]@{
-    game = @{ Name = 'Juego';   Label = 'FPS';  Color = '#FF7A7A' }
-    cpu  = @{ Name = 'CPU';     Label = 'CPU';  Color = '#5AC8FA' }
-    gpu  = @{ Name = 'GPU';     Label = 'GPU';  Color = '#7BD88F' }
-    ram  = @{ Name = 'Memoria'; Label = 'RAM';  Color = '#F7B955' }
-    disk = @{ Name = 'Disco';   Label = 'DISCO'; Color = '#C792EA' }
-    net  = @{ Name = 'Red';     Label = 'RED';  Color = '#4FD1C5' }
-    sys  = @{ Name = 'Sistema'; Label = 'PC';   Color = '#B8B8B8' }
+    game = @{ Name = 'Juego';   Label = 'FPS';  Color = '#FF7A7A'; Help = 'Del programa que está en primer plano. Si no pinta nada (una ventana quieta), no hay FPS y sale «–».' }
+    cpu  = @{ Name = 'CPU';     Label = 'CPU';  Color = '#5AC8FA'; Help = 'El procesador.' }
+    gpu  = @{ Name = 'GPU';     Label = 'GPU';  Color = '#7BD88F'; Help = 'La tarjeta gráfica.' }
+    ram  = @{ Name = 'Memoria'; Label = 'RAM';  Color = '#F7B955'; Help = 'La memoria RAM.' }
+    disk = @{ Name = 'Disco';   Label = 'DISCO'; Color = '#C792EA'; Help = 'Todos los discos juntos.' }
+    net  = @{ Name = 'Red';     Label = 'RED';  Color = '#4FD1C5'; Help = 'Todas las conexiones de red juntas.' }
+    sys  = @{ Name = 'Sistema'; Label = 'PC';   Color = '#B8B8B8'; Help = 'El resto del PC.' }
 }
 
 # Datos: grupo, nombre en los ajustes, prefijo y unidad en la ventana, ancho del número (en cifras), si lo lee la
-# tarea con administrador (Host) y umbrales de aviso (amarillo) y peligro (rojo); con Low, avisa por debajo.
+# tarea con administrador (Host), umbrales de aviso (amarillo) y peligro (rojo) (con Low, avisa por debajo) y qué es
+# (Help: sale en los ajustes y al pasar el ratón por la ventana).
 $script:MonitorMetrics = [ordered]@{
-    'fps'         = @{ Group = 'game'; Name = 'FPS';                       Unit = '';    Digits = 3; Host = $true; Warn = 50; Crit = 30; Low = $true }
-    'frametime'   = @{ Group = 'game'; Name = 'Tiempo por fotograma';      Unit = 'ms';  Digits = 4; Host = $true }
-    'fps.low'     = @{ Group = 'game'; Name = '1 % más lentos (FPS)';      Prefix = '1%'; Unit = ''; Digits = 3; Host = $true; Warn = 40; Crit = 25; Low = $true }
-    'cpu.load'    = @{ Group = 'cpu';  Name = 'Uso';                       Unit = '%';   Digits = 3; Warn = 85; Crit = 95 }
-    'cpu.temp'    = @{ Group = 'cpu';  Name = 'Temperatura';               Unit = '°C';  Digits = 3; Host = $true; Warn = 80; Crit = 90 }
-    'cpu.clock'   = @{ Group = 'cpu';  Name = 'Frecuencia';                Unit = 'GHz'; Digits = 3 }
-    'cpu.power'   = @{ Group = 'cpu';  Name = 'Consumo';                   Unit = 'W';   Digits = 3; Host = $true }
-    'gpu.load'    = @{ Group = 'gpu';  Name = 'Uso';                       Unit = '%';   Digits = 3; Warn = 90; Crit = 99 }
-    'gpu.temp'    = @{ Group = 'gpu';  Name = 'Temperatura';               Unit = '°C';  Digits = 3; Warn = 80; Crit = 88 }
-    'gpu.vram'    = @{ Group = 'gpu';  Name = 'Memoria de vídeo';          Unit = 'GB';  Digits = 4 }
-    'gpu.clock'   = @{ Group = 'gpu';  Name = 'Frecuencia';                Unit = 'MHz'; Digits = 4 }
-    'gpu.power'   = @{ Group = 'gpu';  Name = 'Consumo';                   Unit = 'W';   Digits = 3 }
-    'gpu.fan'     = @{ Group = 'gpu';  Name = 'Ventilador';                Prefix = 'vent'; Unit = '%'; Digits = 3 }
-    'ram.load'    = @{ Group = 'ram';  Name = 'Uso';                       Unit = '%';   Digits = 3; Warn = 85; Crit = 95 }
-    'ram.used'    = @{ Group = 'ram';  Name = 'En uso';                    Unit = 'GB';  Digits = 4 }
-    'disk.active' = @{ Group = 'disk'; Name = 'Actividad';                 Unit = '%';   Digits = 3; Warn = 90; Crit = 99 }
-    'disk.read'   = @{ Group = 'disk'; Name = 'Lectura';                   Prefix = 'L'; Unit = 'MB/s'; Digits = 4 }
-    'disk.write'  = @{ Group = 'disk'; Name = 'Escritura';                 Prefix = 'E'; Unit = 'MB/s'; Digits = 4 }
-    'disk.temp'   = @{ Group = 'disk'; Name = 'Temperatura';               Unit = '°C';  Digits = 3; Host = $true; Warn = 60; Crit = 70 }
-    'net.down'    = @{ Group = 'net';  Name = 'Bajada';                    Prefix = '↓'; Unit = 'MB/s'; Digits = 4 }
-    'net.up'      = @{ Group = 'net';  Name = 'Subida';                    Prefix = '↑'; Unit = 'MB/s'; Digits = 4 }
-    'fan'         = @{ Group = 'sys';  Name = 'Ventiladores';              Unit = 'rpm'; Digits = 4; Host = $true }
-    'bat.level'   = @{ Group = 'sys';  Name = 'Batería';                   Prefix = 'bat'; Unit = '%'; Digits = 3; Warn = 20; Crit = 10; Low = $true }
-    'time'        = @{ Group = 'sys';  Name = 'Hora';                      Unit = '';    Digits = 5 }
+    'fps'         = @{ Group = 'game'; Name = 'FPS';                       Unit = '';    Digits = 3; Host = $true; Warn = 50; Crit = 30; Low = $true; Help = 'Fotogramas por segundo del programa en primer plano. Cuantos más, más fluido; por debajo de 30 se nota a saltos.' }
+    'frametime'   = @{ Group = 'game'; Name = 'Tiempo por fotograma';      Unit = 'ms';  Digits = 4; Host = $true; Help = 'Lo que tarda en pintarse cada fotograma, en milisegundos: 16,7 ms son 60 FPS. Si da picos, hay tirones.' }
+    'fps.low'     = @{ Group = 'game'; Name = '1 % más lentos (FPS)';      Prefix = '1%'; Unit = ''; Digits = 3; Host = $true; Warn = 40; Crit = 25; Low = $true; Help = 'Los FPS del 1 % de fotogramas más lentos de los últimos 5 segundos. Si queda muy por debajo de los FPS, hay tirones aunque la media sea buena.' }
+    'cpu.load'    = @{ Group = 'cpu';  Name = 'Uso';                       Unit = '%';   Digits = 3; Warn = 85; Crit = 95; Help = 'Cuánto trabaja el procesador, de media entre todos sus núcleos.' }
+    'cpu.temp'    = @{ Group = 'cpu';  Name = 'Temperatura';               Unit = '°C';  Digits = 3; Host = $true; Warn = 80; Crit = 90; Help = 'Temperatura del procesador. Con carga, hasta unos 80 °C es normal; por encima de 90 °C baja de velocidad para no calentarse más.' }
+    'cpu.clock'   = @{ Group = 'cpu';  Name = 'Frecuencia';                Unit = 'GHz'; Digits = 3; Help = 'Velocidad a la que va ahora el procesador: sube con carga y baja en reposo para ahorrar.' }
+    'cpu.power'   = @{ Group = 'cpu';  Name = 'Consumo';                   Unit = 'W';   Digits = 3; Host = $true; Help = 'Lo que consume el procesador en este momento, en vatios.' }
+    'gpu.load'    = @{ Group = 'gpu';  Name = 'Uso';                       Unit = '%';   Digits = 3; Warn = 90; Crit = 99; Help = 'Cuánto trabaja la tarjeta gráfica. Si en un juego va al 99 %, es la gráfica la que pone el límite de FPS.' }
+    'gpu.temp'    = @{ Group = 'gpu';  Name = 'Temperatura';               Unit = '°C';  Digits = 3; Warn = 80; Crit = 88; Help = 'Temperatura de la tarjeta gráfica. Con carga, hasta unos 80 °C es normal.' }
+    'gpu.vram'    = @{ Group = 'gpu';  Name = 'Memoria de vídeo';          Unit = 'GB';  Digits = 4; Help = 'Memoria de la tarjeta gráfica ocupada, y la que tiene en total. Si se llena, los juegos dan tirones.' }
+    'gpu.clock'   = @{ Group = 'gpu';  Name = 'Frecuencia';                Unit = 'MHz'; Digits = 4; Help = 'Velocidad del chip de la tarjeta gráfica ahora mismo.' }
+    'gpu.power'   = @{ Group = 'gpu';  Name = 'Consumo';                   Unit = 'W';   Digits = 3; Help = 'Lo que consume la tarjeta gráfica en este momento, en vatios.' }
+    'gpu.fan'     = @{ Group = 'gpu';  Name = 'Ventilador';                Prefix = 'vent'; Unit = '%'; Digits = 3; Help = 'Velocidad del ventilador de la gráfica, en % de su máximo.' }
+    'ram.load'    = @{ Group = 'ram';  Name = 'Uso';                       Unit = '%';   Digits = 3; Warn = 85; Crit = 95; Help = 'Parte de la memoria RAM que está ocupada.' }
+    'ram.used'    = @{ Group = 'ram';  Name = 'En uso';                    Unit = 'GB';  Digits = 4; Help = 'Memoria RAM ocupada, y la que tiene el PC en total. Si se llena, todo va más lento.' }
+    'disk.active' = @{ Group = 'disk'; Name = 'Actividad';                 Unit = '%';   Digits = 3; Warn = 90; Crit = 99; Help = 'Tiempo que los discos pasan ocupados leyendo o escribiendo. Al 100 %, todo espera al disco.' }
+    'disk.read'   = @{ Group = 'disk'; Name = 'Lectura';                   Prefix = 'L'; Unit = 'MB/s'; Digits = 4; Help = 'Lo que se lee de los discos por segundo (L).' }
+    'disk.write'  = @{ Group = 'disk'; Name = 'Escritura';                 Prefix = 'E'; Unit = 'MB/s'; Digits = 4; Help = 'Lo que se escribe en los discos por segundo (E).' }
+    'disk.temp'   = @{ Group = 'disk'; Name = 'Temperatura';               Unit = '°C';  Digits = 3; Host = $true; Warn = 60; Crit = 70; Help = 'Temperatura del disco más caliente.' }
+    'net.down'    = @{ Group = 'net';  Name = 'Bajada';                    Prefix = '↓'; Unit = 'MB/s'; Digits = 4; Help = 'Lo que se descarga por segundo, sumando todas las conexiones (↓).' }
+    'net.up'      = @{ Group = 'net';  Name = 'Subida';                    Prefix = '↑'; Unit = 'MB/s'; Digits = 4; Help = 'Lo que se sube por segundo, sumando todas las conexiones (↑).' }
+    'fan'         = @{ Group = 'sys';  Name = 'Ventiladores';              Unit = 'rpm'; Digits = 4; Host = $true; Help = 'Velocidad del ventilador más rápido de la placa o la caja, en vueltas por minuto.' }
+    'bat.level'   = @{ Group = 'sys';  Name = 'Batería';                   Prefix = 'bat'; Unit = '%'; Digits = 3; Warn = 20; Crit = 10; Low = $true; Help = 'Carga de la batería; con ⚡, está enchufado.' }
+    'time'        = @{ Group = 'sys';  Name = 'Hora';                      Unit = '';    Digits = 5; Help = 'La hora.' }
 }
 
 $script:MonitorSizes = [ordered]@{ small = 'Pequeño'; medium = 'Mediano'; large = 'Grande' }

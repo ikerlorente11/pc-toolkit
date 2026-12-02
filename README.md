@@ -319,9 +319,13 @@ En su página de ajustes:
 
 Una ventanita encima de todo con los datos del perfil activo, una línea por grupo (FPS, CPU, GPU, RAM,
 disco, red, PC) o todo en una fila. Los valores se ponen en amarillo o rojo cuando algo se pasa (temperatura
-alta, pocos FPS, batería baja...).
+alta, pocos FPS, batería baja...). La memoria y la de vídeo salen con su total (**19,0 /32 GB**).
 
-- **Moverla**: arrástrala con el ratón a cualquier sitio de cualquier pantalla; cerca de un borde se pega a él.
+- **Al pasar el ratón** por un dato o por el nombre de su grupo sale qué es (p. ej., qué son el tiempo por
+  fotograma y el «1%»), cuánto marca ahora, el máximo y el mínimo desde que se abrió la ventana y, según el
+  dato, más detalle: memoria libre, el programa del que son los FPS, el nombre de la gráfica...
+
+- **Moverla**: arrástrala con el ratón (desde cualquier punto) a cualquier sitio de cualquier pantalla; cerca de un borde se pega a él.
   Recuerda dónde está **en cada perfil**, y si crece (más datos, números más largos) crece hacia dentro de la
   pantalla. Si desconectas la pantalla en la que estaba, pasa a la más cercana. También hay botones para
   llevarla a una esquina.
@@ -332,7 +336,7 @@ alta, pocos FPS, batería baja...).
   (todo), y los que crees o dupliques. Cada uno con sus datos, disposición, tamaño, fondo, sitio y atajo
   (**Ctrl + Shift + Alt + 1, 2, 3...**): el atajo de un perfil lo muestra y, si ya se ve, lo oculta.
   **Ctrl + Shift + Alt + O** pasa al siguiente y **Ctrl + Alt + O** la muestra u oculta. En la portada hay
-  un botón por perfil. En la página del Monitor, cada perfil tiene **Mostrar** y **Editar**: Editar abre su
+  un desplegable con los perfiles y «Ocultar». En la página del Monitor, cada perfil tiene **Mostrar** y **Editar**: Editar abre su
   página (nombre, atajo, qué datos salen, aspecto, esquina, duplicar o borrar) y la ventana lo enseña mientras
   tanto, para ver los cambios al momento.
 - **Dejar pasar los clics**: los clics van a lo que haya debajo (mientras tanto no se puede arrastrar).

@@ -175,14 +175,14 @@ if ($script:MonitorEditing) {
   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
   <StackPanel VerticalAlignment="Center">
     <TextBlock x:Name="T" FontSize="12.5" Foreground="{StaticResource TextBrush}"/>
-    <TextBlock x:Name="D" Style="{StaticResource Caption}" Visibility="Collapsed"/>
+    <TextBlock x:Name="D" Style="{StaticResource Caption}" TextWrapping="Wrap" Margin="0,0,12,2"/>
   </StackPanel>
   <CheckBox x:Name="Toggle" Grid.Column="1" Style="{StaticResource Toggle}"/>
 </Grid>
 '@
             $row.FindName('T').Text = $d.Name
             $needsAdmin = $d.Host -and -not $setup
-            if ($needsAdmin) { $row.FindName('D').Text = 'Necesita activar las temperaturas y FPS'; $row.FindName('D').Visibility = 'Visible' }
+            $row.FindName('D').Text = if ($needsAdmin) { "$($d.Help) Necesita activar las temperaturas y FPS." } else { $d.Help }
             $toggle = $row.FindName('Toggle')
             $toggle.IsChecked = $edit.Metrics -contains $id
             $toggle.Tag = $id

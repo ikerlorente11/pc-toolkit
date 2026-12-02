@@ -390,8 +390,31 @@ $script:HomeSignatures = @{}
 $script:PageSignature = $null
 $script:settingsSignature = $null
 
+# Profundidad de una página, para el sentido del deslizamiento: más adentro entra por la derecha, al volver por
+# la izquierda
+function Get-PageDepth {
+    if ($script:page -eq 'home') { 0 }
+    elseif ($script:page -in 'settings' -or ($script:page -like 'tool:*' -and -not $script:ToolSubPage)) { 1 }
+    else { 2 }
+}
+
 function Set-Page($Element, [string]$Title, [bool]$Back) {
     $ui.Page.Content = $Element
+    # Al pasar a otra página (no al repintar la misma) entra deslizándose
+    $key = "$($script:page)|$Title"
+    $depth = Get-PageDepth
+    if ($script:pageKey -and $key -ne $script:pageKey -and $win.IsVisible) {
+        $dir = if ($depth -lt $script:pageDepth) { -1 } else { 1 }
+        if (-not ($ui.Page.RenderTransform -is [Windows.Media.TranslateTransform])) { $ui.Page.RenderTransform = New-Object Windows.Media.TranslateTransform }
+        $ease  = New-Object Windows.Media.Animation.CubicEase -Property @{ EasingMode = 'EaseOut' }
+        $slide = New-Object Windows.Media.Animation.DoubleAnimation((40 * $dir), 0, [TimeSpan]::FromMilliseconds(220))
+        $slide.EasingFunction = $ease
+        $fade  = New-Object Windows.Media.Animation.DoubleAnimation(0, 1, [TimeSpan]::FromMilliseconds(170))
+        $ui.Page.RenderTransform.BeginAnimation([Windows.Media.TranslateTransform]::XProperty, $slide)
+        $ui.Page.BeginAnimation([Windows.UIElement]::OpacityProperty, $fade)
+    }
+    $script:pageKey = $key
+    $script:pageDepth = $depth
     $ui.HeaderTitle.Text = $Title
     $ui.BackButton.Visibility = if ($Back) { 'Visible' } else { 'Collapsed' }
     $ui.Logo.Visibility = if ($Back) { 'Collapsed' } else { 'Visible' }
@@ -673,6 +696,33 @@ function New-AvailableCard($Tool) {
 
 # --- Vista de cuadrícula: mosaicos compactos de 2 en 2 ---
 
+# Los home.ps1 están pensados para la lista (texto a la izquierda y botones a la derecha, en un Grid de varias
+# columnas): en un mosaico no caben, así que el texto pasa arriba (entero en el aviso del ratón) y los botones
+# debajo. Lo demás (el selector de audio, el del Monitor...) solo pierde la sangría.
+function ConvertTo-TileBlock($Block) {
+    $Block.Margin = '0,8,0,0'
+    if (-not ($Block -is [Windows.Controls.Grid]) -or $Block.ColumnDefinitions.Count -lt 2) { return $Block }
+    $children = @($Block.Children)
+    $Block.Children.Clear()
+    $stack = New-Ui '<StackPanel Margin="0,8,0,0"/>'
+    $buttons = New-Ui '<WrapPanel Margin="-2,6,0,0"/>'
+    foreach ($c in $children) {
+        if ([Windows.Controls.Grid]::GetColumn($c) -eq 0) {
+            $c.Margin = '0'
+            foreach ($t in @($c.Children | Where-Object { $_ -is [Windows.Controls.TextBlock] })) {
+                if ($t.Text) { $t.ToolTip = $t.Text }
+            }
+            [void]$stack.Children.Insert(0, $c)
+        } else {
+            $c.Margin = '2,0,4,0'
+            $c.HorizontalAlignment = 'Left'
+            [void]$buttons.Children.Add($c)
+        }
+    }
+    if ($buttons.Children.Count) { [void]$stack.Children.Add($buttons) }
+    $stack
+}
+
 function New-InstalledTile($Tool, [string]$State) {
     $tile = New-Ui @'
 <Button Style="{StaticResource CardButton}" Margin="0,0,4,4" Padding="12,10" VerticalContentAlignment="Stretch">
@@ -699,9 +749,9 @@ function New-InstalledTile($Tool, [string]$State) {
     Connect-ToolToggle $tile.FindName('Toggle') $Tool $State
     if ($busy.ContainsKey($Tool.id)) { $tile.FindName('Extra').Content = New-ProgressBar }
     else {
-        # En el mosaico, el bloque de portada (selector de audio...) ocupa todo el ancho, sin sangría
+        # En el mosaico, el bloque de portada ocupa todo el ancho, sin sangría, y en vertical
         $block = Get-ToolHomeBlock $Tool
-        if ($block) { $block.Margin = '-8,6,-8,-4'; $tile.FindName('Extra').Content = $block }
+        if ($block) { $tile.FindName('Extra').Content = ConvertTo-TileBlock $block }
     }
     Connect-ToolOpen $tile $Tool
     $tile

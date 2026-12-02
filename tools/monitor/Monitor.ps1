@@ -26,7 +26,24 @@ $win = [Windows.Markup.XamlReader]::Parse(@'
         Title="PC Toolkit · Monitor" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
         ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False" ShowActivated="False" SizeToContent="WidthAndHeight"
         UseLayoutRounding="True" FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display">
-  <Border x:Name="Card" CornerRadius="8" Padding="10,5,10,6" Cursor="SizeAll" BorderThickness="1">
+  <Window.Resources>
+    <!-- Los avisos al pasar el ratón, oscuros y redondeados como la ventana -->
+    <Style TargetType="ToolTip">
+      <Setter Property="Foreground" Value="#FFFFFF"/>
+      <Setter Property="FontFamily" Value="Segoe UI"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="ToolTip">
+            <Border Background="#F51C1C20" BorderBrush="#40FFFFFF" BorderThickness="1" CornerRadius="6" Padding="10,7,10,8" MaxWidth="300">
+              <ContentPresenter/>
+            </Border>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+  </Window.Resources>
+  <Border x:Name="Card" CornerRadius="8" Padding="10,5,10,6" BorderThickness="1">
     <StackPanel>
       <TextBlock x:Name="Banner" Visibility="Collapsed" Foreground="#FFFFFF" FontWeight="SemiBold" Margin="0,0,0,3"/>
       <StackPanel x:Name="Rows">
@@ -69,6 +86,86 @@ $Crit  = New-Brush '#FF5C5C'
 $Na    = New-Brush '#66FFFFFF'
 $Figure = [string][char]0x2007   # espacio del ancho de una cifra: los números no bailan
 
+# --- Avisos al pasar el ratón: qué es cada dato y su detalle (ahora, máximo y mínimo, totales...) ---
+
+$script:stats   = @{}   # id -> @{ Min; Max }: desde que se abrió la ventana
+$script:lastVal = @{}   # id -> último valor (NaN si no hay)
+$script:lastRaw = @{}   # lo último que dio el lector (para los totales: ram.total, gpu.vramTotal)
+$script:tips    = @{}   # id (o 'group:<grupo>') -> @{ Tip; Live }
+$script:fpsApp  = $null
+$script:since   = Get-Date
+
+function New-Tip([string]$Title, [string]$Help) {
+    $panel = New-Object Windows.Controls.StackPanel
+    $t = New-Object Windows.Controls.TextBlock
+    $t.Text = $Title; $t.FontWeight = 'SemiBold'
+    [void]$panel.Children.Add($t)
+    $h = New-Object Windows.Controls.TextBlock
+    $h.Text = $Help; $h.TextWrapping = 'Wrap'; $h.Foreground = $Dim; $h.Margin = '0,2,0,0'
+    [void]$panel.Children.Add($h)
+    $live = New-Object Windows.Controls.TextBlock
+    $live.TextWrapping = 'Wrap'; $live.Margin = '0,6,0,0'; $live.Visibility = 'Collapsed'
+    [void]$panel.Children.Add($live)
+    $tip = New-Object Windows.Controls.ToolTip
+    $tip.Content = $panel
+    @{ Tip = $tip; Live = $live }
+}
+
+function Set-TipOn($Element, $Tip, [string]$Key) {
+    $Element.ToolTip = $Tip.Tip
+    $Element.Tag = $Key
+    [Windows.Controls.ToolTipService]::SetInitialShowDelay($Element, 300)
+    [Windows.Controls.ToolTipService]::SetShowDuration($Element, 60000)
+    # Debajo de la ventana (encima si no cabe), para no tapar los datos
+    [Windows.Controls.ToolTipService]::SetPlacementTarget($Element, $card)
+    [Windows.Controls.ToolTipService]::SetPlacement($Element, 'Bottom')
+    [Windows.Controls.ToolTipService]::SetVerticalOffset($Element, 4)
+    $Element.Add_ToolTipOpening({ param($s, $e) try { Update-Tip $s.Tag } catch {} })
+}
+
+function Format-Full([string]$Id, [double]$V) {
+    $f = Format-Value $Id $V @{}
+    ("$($f[0]) $($f[1])").Trim()
+}
+
+# Detalle de un dato ('group:<grupo>' para la etiqueta de un grupo)
+function Get-TipLive([string]$Key) {
+    if ($Key -like 'group:*') {
+        switch ($Key.Substring(6)) {
+            'game' { if ($script:fpsApp) { return "Ahora: $($script:fpsApp)" } else { return 'Ahora no hay ningún programa pintando.' } }
+            'gpu'  { if ($sensors.GpuName) { return $sensors.GpuName } }
+        }
+        return $null
+    }
+    if ($Key -eq 'time') { return (Get-Date).ToString("dddd, d 'de' MMMM") }
+    $v = $script:lastVal[$Key]
+    if ($null -eq $v -or [double]::IsNaN($v)) {
+        $d = $script:MonitorMetrics[$Key]
+        if ($d.Group -eq 'game') { return 'Sin dato: el programa en primer plano no está pintando nada.' }
+        if ($d.Host -and -not $script:setupCheck.Ok) { return 'Sin dato: hay que activar las temperaturas y FPS en PC Toolkit (página del Monitor).' }
+        return 'Sin dato ahora mismo.'
+    }
+    $lines = @()
+    $total = if ($Key -eq 'ram.used') { $script:lastRaw['ram.total'] } elseif ($Key -eq 'gpu.vram') { $script:lastRaw['gpu.vramTotal'] }
+    if ($total) {
+        $lines += "$($v.ToString('0.0')) de $($total.ToString('0.0')) GB ocupados ($([Math]::Round(100 * $v / $total)) %); libres, $(($total - $v).ToString('0.0')) GB."
+    } else {
+        $lines += "Ahora: $(Format-Full $Key $v)"
+    }
+    if ($script:MonitorMetrics[$Key].Group -eq 'game' -and $script:fpsApp) { $lines += "Programa: $($script:fpsApp)" }
+    $st = $script:stats[$Key]
+    if ($st) { $lines += "Máximo: $(Format-Full $Key $st.Max)  ·  mínimo: $(Format-Full $Key $st.Min) (desde las $($script:since.ToString('HH:mm')))" }
+    $lines -join "`n"
+}
+
+function Update-Tip([string]$Key) {
+    $t = $script:tips[$Key]
+    if (-not $t) { return }
+    $text = Get-TipLive $Key
+    $t.Live.Text = [string]$text
+    $t.Live.Visibility = if ($text) { 'Visible' } else { 'Collapsed' }
+}
+
 # --- La ventana con los datos del perfil activo ---
 
 function Build-Overlay {
@@ -81,6 +178,7 @@ function Build-Overlay {
     $rows.Children.Clear()
     $rows.Orientation = if ($p.Layout -eq 'horizontal') { 'Horizontal' } else { 'Vertical' }
     $script:cells = @{}
+    $script:tips = @{}
     $groups = @($script:MonitorGroups.Keys | Where-Object { $g = $_; $p.Metrics | Where-Object { $script:MonitorMetrics[$_].Group -eq $g } })
     if (-not $groups) {
         $t = New-Object Windows.Controls.TextBlock
@@ -100,6 +198,9 @@ function Build-Overlay {
         $label.FontSize = $fs * 0.82
         $label.VerticalAlignment = 'Center'
         if ($p.Layout -ne 'horizontal') { $label.Width = $fs * 3.3 }
+        $tip = New-Tip $g.Name $g.Help
+        $script:tips["group:$($groups[$gi])"] = $tip
+        Set-TipOn $label $tip "group:$($groups[$gi])"
         [void]$line.Children.Add($label)
         foreach ($id in $script:MonitorMetrics.Keys) {
             $d = $script:MonitorMetrics[$id]
@@ -119,6 +220,9 @@ function Build-Overlay {
             if ($d.Unit) { $unit.Text = " $($d.Unit)" }
             $tb.Inlines.Add($pre); $tb.Inlines.Add($num); $tb.Inlines.Add($unit)
             $num.Text = $Figure * $d.Digits
+            $tip = New-Tip "$($g.Name): $($d.Name)" $d.Help
+            $script:tips[$id] = $tip
+            Set-TipOn $tb $tip $id
             [void]$line.Children.Add($tb)
             $script:cells[$id] = @{ Num = $num; Unit = $unit; Pre = $pre; Def = $d }
         }
@@ -130,7 +234,12 @@ function Build-Overlay {
 function Format-Value([string]$Id, [double]$V, $Values) {
     switch ($Id) {
         'cpu.clock' { return @(($V / 1000).ToString('0.0'), 'GHz') }
-        { $_ -in 'gpu.vram', 'ram.used' } { return @($V.ToString('0.0'), 'GB') }
+        { $_ -in 'gpu.vram', 'ram.used' } {
+            # Con el total al lado (20,0 /32 GB) si se sabe
+            $total = if ($Id -eq 'ram.used') { $Values['ram.total'] } else { $Values['gpu.vramTotal'] }
+            if ($total) { return @($V.ToString('0.0'), "/$($total.ToString($(if ($total -ge 10) { '0' } else { '0.#' }))) GB") }
+            return @($V.ToString('0.0'), 'GB')
+        }
         'frametime' { return @($V.ToString('0.0'), 'ms') }
         { $_ -in 'disk.read', 'disk.write', 'net.down', 'net.up' } {
             if ($V -ge 1048576) { return @(($V / 1048576).ToString('0.0'), 'MB/s') }
@@ -166,7 +275,9 @@ function Get-HostValues {
 
 function Update-Values {
     $vals = $sensors.Read($script:wants)
+    $script:lastRaw = $vals
     $hostVals = if ($script:hostWants) { Get-HostValues }
+    $script:fpsApp = if ($hostVals) { $hostVals['fps.app'] }
     foreach ($id in @($script:cells.Keys)) {
         $c = $script:cells[$id]; $d = $c.Def
         if ($id -eq 'time') { $c.Num.Text = (Get-Date).ToString('HH:mm'); continue }
@@ -176,6 +287,12 @@ function Update-Values {
         if ($hostVals -and $hostVals.ContainsKey($id) -and ($d.Host -or $id -eq 'cpu.clock' -or [double]::IsNaN($v))) {
             $hv = 0.0
             if ([double]::TryParse($hostVals[$id], [Globalization.NumberStyles]::Float, $Inv, [ref]$hv)) { $v = $hv }
+        }
+        $script:lastVal[$id] = $v
+        if (-not [double]::IsNaN($v)) {
+            $st = $script:stats[$id]
+            if (-not $st) { $script:stats[$id] = @{ Min = $v; Max = $v } }
+            else { if ($v -gt $st.Max) { $st.Max = $v }; if ($v -lt $st.Min) { $st.Min = $v } }
         }
         if ([double]::IsNaN($v)) {
             $c.Num.Text = '–'.PadLeft($d.Digits, [char]0x2007)
@@ -193,7 +310,8 @@ function Update-Values {
         }
         $c.Num.Foreground = $level
     }
-    if ($hostVals -and $hostVals['fps.app'] -and $script:cells.ContainsKey('fps')) { $win.ToolTip = "FPS de $($hostVals['fps.app'])" }
+    # El aviso que esté abierto se va actualizando
+    foreach ($k in @($script:tips.Keys)) { if ($script:tips[$k].Tip.IsOpen) { Update-Tip $k } }
 }
 
 # --- Posición: guardada por perfil, pegada al borde más cercano de su pantalla ---
