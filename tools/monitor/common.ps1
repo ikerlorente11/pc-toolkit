@@ -43,9 +43,9 @@ $script:MonitorGroups = [ordered]@{
 # tarea con administrador (Host), umbrales de aviso (amarillo) y peligro (rojo) (con Low, avisa por debajo) y qué es
 # (Help: sale en los ajustes y al pasar el ratón por la ventana).
 $script:MonitorMetrics = [ordered]@{
-    'fps'         = @{ Group = 'game'; Name = 'FPS';                       Unit = '';    Digits = 3; Host = $true; Warn = 50; Crit = 30; Low = $true; Help = 'Fotogramas por segundo del programa en primer plano. Cuantos más, más fluido; por debajo de 30 se nota a saltos.' }
+    'fps'         = @{ Group = 'game'; Name = 'FPS';                       Unit = 'fps'; Digits = 3; Host = $true; Warn = 50; Crit = 30; Low = $true; Help = 'Fotogramas por segundo del programa en primer plano. Cuantos más, más fluido; por debajo de 30 se nota a saltos.' }
     'frametime'   = @{ Group = 'game'; Name = 'Tiempo por fotograma';      Unit = 'ms';  Digits = 4; Host = $true; Help = 'Lo que tarda en pintarse cada fotograma, en milisegundos: 16,7 ms son 60 FPS. Si da picos, hay tirones.' }
-    'fps.low'     = @{ Group = 'game'; Name = '1 % más lentos (FPS)';      Prefix = '1%'; Unit = ''; Digits = 3; Host = $true; Warn = 40; Crit = 25; Low = $true; Help = 'Los FPS del 1 % de fotogramas más lentos de los últimos 5 segundos. Si queda muy por debajo de los FPS, hay tirones aunque la media sea buena.' }
+    'fps.low'     = @{ Group = 'game'; Name = '1 % más lentos (FPS)';      Unit = '1% low'; Digits = 3; Host = $true; Warn = 40; Crit = 25; Low = $true; Help = 'Los FPS del 1 % de fotogramas más lentos de los últimos 5 segundos. Si queda muy por debajo de los FPS, hay tirones aunque la media sea buena (en la ventana, «1% low»).' }
     'cpu.load'    = @{ Group = 'cpu';  Name = 'Uso';                       Unit = '%';   Digits = 3; Warn = 85; Crit = 95; Help = 'Cuánto trabaja el procesador, de media entre todos sus núcleos.' }
     'cpu.temp'    = @{ Group = 'cpu';  Name = 'Temperatura';               Unit = '°C';  Digits = 3; Host = $true; Warn = 80; Crit = 90; Help = 'Temperatura del procesador. Con carga, hasta unos 80 °C es normal; por encima de 90 °C baja de velocidad para no calentarse más.' }
     'cpu.clock'   = @{ Group = 'cpu';  Name = 'Frecuencia';                Unit = 'GHz'; Digits = 3; Help = 'Velocidad a la que va ahora el procesador: sube con carga y baja en reposo para ahorrar.' }
