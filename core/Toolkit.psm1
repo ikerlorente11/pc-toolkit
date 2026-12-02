@@ -215,19 +215,36 @@ function Get-ToolStates($Tools) {
 
 # Si hay algun proceso con ese nombre (sin .exe); con -ThisSession, en la sesion de este proceso. La lista de
 # procesos se toma como mucho una vez por segundo: las firmas del gestor preguntan por varios programas seguidos
-# y cada vuelta a todos los procesos del sistema cuesta ~10 ms
+# y cada vuelta a todos los procesos del sistema cuesta ~7 ms en C# (recorrerlos en PowerShell, mas de 100 ms
+# con ~400 procesos, y el gestor lo hace cada 2 s)
+$ProcSnapshotSource = @'
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+namespace PcToolkit.Core {
+    public static class ProcSnapshot {
+        public static Dictionary<string, List<int>> Take() {
+            var names = new Dictionary<string, List<int>>(StringComparer.OrdinalIgnoreCase);
+            foreach (var p in Process.GetProcesses()) {
+                try {
+                    List<int> sessions;
+                    if (!names.TryGetValue(p.ProcessName, out sessions)) { sessions = new List<int>(); names[p.ProcessName] = sessions; }
+                    sessions.Add(p.SessionId);
+                } catch { }
+                finally { p.Dispose(); }
+            }
+            return names;
+        }
+    }
+}
+'@
+
 function Test-ProcessRunning([string]$Name, [switch]$ThisSession) {
     $now = [DateTime]::UtcNow
     if (-not $script:procSnapshot -or ($now - $script:procSnapshot.At).TotalMilliseconds -gt 1000) {
-        $names = @{}
-        foreach ($p in [Diagnostics.Process]::GetProcesses()) {
-            $sessions = $names[$p.ProcessName]
-            if (-not $sessions) { $sessions = $names[$p.ProcessName] = New-Object Collections.Generic.List[int] }
-            $sessions.Add($p.SessionId)
-            $p.Dispose()
-        }
+        Import-ToolkitType -TypeName 'PcToolkit.Core.ProcSnapshot' -Source $ProcSnapshotSource
         if ($null -eq $script:mySession) { $script:mySession = [Diagnostics.Process]::GetCurrentProcess().SessionId }
-        $script:procSnapshot = @{ At = $now; Names = $names }
+        $script:procSnapshot = @{ At = $now; Names = [PcToolkit.Core.ProcSnapshot]::Take() }
     }
     $sessions = $script:procSnapshot.Names[$Name]
     if (-not $sessions) { return $false }

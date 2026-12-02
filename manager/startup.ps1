@@ -18,7 +18,17 @@ $StartupSources = @(
 $PackagedStartupKey = 'HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData'
 $script:startupNames = @{}   # orden o archivo -> nombre para mostrar
 $script:startupIcons = @{}   # exe -> icono (o $false si no tiene)
-$script:startApps    = $null # familia de paquete -> nombre (de Get-StartApps; se pide una vez)
+$script:startApps    = $null # familia de paquete -> nombre (de Get-StartApps; guardado en $StartupNamesFile)
+$StartupNamesFile = Join-Path (Get-ToolkitRoot) 'data\startup-names.json'
+
+function Save-StartupNames {
+    if (-not $script:startAppsDirty) { return }
+    $script:startAppsDirty = $false
+    try {
+        [void][IO.Directory]::CreateDirectory((Split-Path $StartupNamesFile))
+        [IO.File]::WriteAllText($StartupNamesFile, ($script:startApps | ConvertTo-Json -Compress), (New-Object Text.UTF8Encoding $false))
+    } catch {}
+}
 
 function Get-ApprovedKey([string]$Hive, [string]$Name) { "$($Hive):\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\$Name" }
 
@@ -121,17 +131,25 @@ function Get-StartupName($Entry) {
         }
         'folder' { $name = [IO.Path]::GetFileNameWithoutExtension($Entry.Name) }
         'packaged' {
+            # Get-StartApps tarda casi 2 s: los nombres se guardan en disco y solo se vuelve a preguntar (una vez por
+            # sesión) si aparece un paquete nuevo
             if (-not $script:startApps) {
                 $script:startApps = @{}
+                try { (Get-Content $StartupNamesFile -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $script:startApps[$_.Name] = $_.Value } } catch {}
+            }
+            if (-not $script:startApps.ContainsKey($Entry.Name) -and -not $script:startAppsAsked) {
+                $script:startAppsAsked = $true
                 try {
                     foreach ($a in @(Get-StartApps)) {
                         if ($a.AppID -match '^([^!]+_[a-z0-9]{13})!') { if (-not $script:startApps[$Matches[1]]) { $script:startApps[$Matches[1]] = $a.Name } }
                     }
                 } catch {}
+                $script:startAppsDirty = $true
             }
             $name = $script:startApps[$Entry.Name]
             # Microsoft.WindowsTerminal_8wek... -> WindowsTerminal; LocalSend.App_jmy6... -> LocalSend
             if (-not $name) { $name = ($Entry.Name -split '_')[0] -replace '^(Microsoft|MicrosoftWindows|MicrosoftCorporationII)\.', '' -replace '\.App$', '' }
+            if (-not $script:startApps.ContainsKey($Entry.Name)) { $script:startApps[$Entry.Name] = $name; $script:startAppsDirty = $true }
         }
     }
     $script:startupNames[$key] = $name
@@ -188,6 +206,11 @@ function Set-StartupEntry($Entry, [bool]$On) {
     Set-SignatureCheck 1500
 }
 
+function Set-StartupRowIcon($Row, $Image) {
+    $Row.FindName('Glyph').Visibility = 'Collapsed'
+    $img = $Row.FindName('Img'); $img.Source = $Image; $img.Visibility = 'Visible'
+}
+
 # Fila con icono (glifo o imagen), título, detalle e interruptor. Al cambiarlo: & $Action $Arg $activado
 function New-StartupRow($Icon, [string]$Title, [string]$Detail, [bool]$Checked, [bool]$CanChange, [scriptblock]$Action, $Arg) {
     $row = New-Ui @'
@@ -206,11 +229,7 @@ function New-StartupRow($Icon, [string]$Title, [string]$Detail, [bool]$Checked, 
   </Grid>
 </Border>
 '@
-    if ($Icon -is [string]) { $row.FindName('Glyph').Text = $Icon }
-    else {
-        $row.FindName('Glyph').Visibility = 'Collapsed'
-        $img = $row.FindName('Img'); $img.Source = $Icon; $img.Visibility = 'Visible'
-    }
+    if ($Icon -is [string]) { $row.FindName('Glyph').Text = $Icon } else { Set-StartupRowIcon $row $Icon }
     $row.FindName('T').Text = $Title
     $row.ToolTip = $Title
     if ($Detail) { $row.FindName('D').Text = $Detail } else { $row.FindName('D').Visibility = 'Collapsed' }
@@ -258,6 +277,7 @@ function Show-StartupPage {
 
     # El resto
     [void]$panel.Children.Add((New-SectionHeader 'Otras aplicaciones' 'Lo que han puesto otros programas. Las de «todos los usuarios» piden permisos de administrador al cambiarlas.'))
+    $pendingIcons = New-Object Collections.Generic.List[object]
     $entries = @(Get-StartupRaw | ForEach-Object { $_ | Add-Member -NotePropertyName Title -NotePropertyValue (Get-StartupName $_) -PassThru })
     foreach ($e in ($entries | Sort-Object { -not $_.Enabled }, Title)) {
         $where = switch ($e.Kind) {
@@ -268,11 +288,14 @@ function Show-StartupPage {
         $file = if ($e.Exe) { [IO.Path]::GetFileName($e.Exe) }
         $detail = (@($where, $file) | Where-Object { $_ }) -join '  ·  '
         if ($e.Locked) { $detail = "$where  ·  lo decide una directiva de la empresa" }
-        $icon = Get-StartupIcon $e.Exe
+        # Los iconos que no estén ya a mano se sacan con la página ya en pantalla (cada uno cuesta ~20 ms)
+        $icon = if ($e.Exe -and $script:startupIcons.ContainsKey($e.Exe)) { Get-StartupIcon $e.Exe }
         if (-not $icon) { $icon = [string][char]0xE7B8 }
-        [void]$panel.Children.Add((New-StartupRow $icon $e.Title $detail $e.Enabled (-not $e.Locked) {
-            param($entry, $on) Set-StartupEntry $entry $on } $e))
+        $row = New-StartupRow $icon $e.Title $detail $e.Enabled (-not $e.Locked) { param($entry, $on) Set-StartupEntry $entry $on } $e
+        if ($e.Exe -and -not $script:startupIcons.ContainsKey($e.Exe)) { $pendingIcons.Add(@{ Row = $row; Exe = $e.Exe }) }
+        [void]$panel.Children.Add($row)
     }
+    Save-StartupNames
     if (-not $entries.Count) { [void]$panel.Children.Add((New-Hint 'No hay nada más que arranque con Windows.')) }
 
     $more = New-Ui '<StackPanel Orientation="Horizontal" Margin="0,8,0,0"/>'
@@ -288,4 +311,11 @@ function Show-StartupPage {
     $script:lastSignature = Get-StartupSignature
     Set-Page $panel 'Aplicaciones de arranque' $true
     if ($first) { $ui.Scroll.ScrollToTop() }
+    foreach ($p in $pendingIcons) {
+        [void]$win.Dispatcher.BeginInvoke([Windows.Threading.DispatcherPriority]::Background, [Action[object]]{
+            param($p)
+            if ($script:page -ne 'startup') { return }
+            try { $i = Get-StartupIcon $p.Exe; if ($i) { Set-StartupRowIcon $p.Row $i } } catch {}
+        }, $p)
+    }
 }

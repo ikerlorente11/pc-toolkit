@@ -332,7 +332,9 @@ alta, pocos FPS, batería baja...).
   (todo), y los que crees o dupliques. Cada uno con sus datos, disposición, tamaño, fondo, sitio y atajo
   (**Ctrl + Shift + Alt + 1, 2, 3...**): el atajo de un perfil lo muestra y, si ya se ve, lo oculta.
   **Ctrl + Shift + Alt + O** pasa al siguiente y **Ctrl + Alt + O** la muestra u oculta. En la portada hay
-  un botón por perfil.
+  un botón por perfil. En la página del Monitor, cada perfil tiene **Mostrar** y **Editar**: Editar abre su
+  página (nombre, atajo, qué datos salen, aspecto, esquina, duplicar o borrar) y la ventana lo enseña mientras
+  tanto, para ver los cambios al momento.
 - **Dejar pasar los clics**: los clics van a lo que haya debajo (mientras tanto no se puede arrastrar).
 - **Actualizar cada** medio segundo, 1 o 2 segundos. Solo se lee lo que muestra el perfil.
 
@@ -345,7 +347,8 @@ frecuencia y ventilador (NVML, del propio driver). Lo que necesita administrador
   GPU que no son NVIDIA), con [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
   (MPL 2.0) y su driver [PawnIO](https://pawnio.eu), que se instala con winget.
 - **FPS, tiempo por fotograma y 1 % más lentos** del programa en primer plano, con
-  [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT).
+  [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT). Si el programa no pinta nada (una
+  ventana quieta), no hay FPS que medir y sale «–».
 
 Al instalar el Monitor se pide permiso de administrador **una vez** para instalar PawnIO, descargar esas dos
 herramientas (versiones fijas, comprobadas con SHA-256) en `%ProgramFiles%\PC Toolkit\Monitor`, donde solo
@@ -471,7 +474,7 @@ Crea `tools/<id>/` con:
 |---|---|---|
 | `tool.json` | sí | `id`, `name`, `icon` (código hex de un icono de Segoe Fluent Icons), `summary` (3-4 palabras para la portada), `category` (tema con el que se agrupa en la portada: Sonido, Escritorio, Juegos, Apps), `description`, `task` (nombre de la tarea), `process` (regex de su script si se queda en marcha), `log` (nombre del log en su carpeta de datos), `installNote` (opcional: aviso junto al botón Instalar si no se instala "para el usuario, sin admin") |
 | `install.ps1` | sí | Registra la tarea programada (usa `New-HiddenTaskAction` de `core/Toolkit.psm1`). Si integra un programa de otro fabricante, lo instala con `Install-WingetPackage` (`-Elevated` si necesita admin: Windows pregunta) y cuenta el progreso con `Set-ToolStatus` |
-| `settings.ps1` | no | Página de ajustes dentro del panel; usa los helpers descritos al principio de `manager/PcToolkit.ps1` (nada de ventanas de Windows) |
+| `settings.ps1` | no | Página de ajustes dentro del panel; usa los helpers descritos al principio de `manager/PcToolkit.ps1` (nada de ventanas de Windows). Puede abrir subpáginas propias con `$script:ToolSubPage` |
 | `home.ps1` | no | Bloque dentro de su tarjeta en la portada del panel (mismos helpers). Su firma (`$script:HomeSignatures['<id>']`) se mira cada 2 s con el panel abierto: que sea barata (`Test-ProcessRunning` en vez de `Get-Process`) |
 | `*.cs` | no | Código C# que necesite: cárgalo con `Import-ToolkitType '<Tipo>' -Path ...` (se compila una sola vez) en vez de `Add-Type` |
 | `hotkey` en `tool.json` | no | `{ "keys": "Ctrl+Alt+A", "script": "x.ps1" }`: atajo global mientras esté activa (el usuario puede cambiarlo; se guarda en `data\hotkeys.json`); el script devuelve el texto del aviso (si no devuelve nada, no hay aviso) |

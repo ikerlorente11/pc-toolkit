@@ -12,6 +12,9 @@
 #   Update-Page                            vuelve a pintar la página
 # Las funciones que use una acción deben declararse como "function script:Nombre".
 # Si define $script:PageSignature (scriptblock), la página se repinta sola cuando su valor cambia.
+# Para una subpágina (p. ej., editar un elemento), $script:ToolSubPage = @{ Title = '...'; Back = { ... } }: la
+# página enseña solo lo que devuelva settings.ps1, con ese título, y Atrás ejecuta Back y la repinta. La variable
+# $first dice si se acaba de entrar en la página (para volver a la vista principal).
 #
 # Otras extensiones de una herramienta:
 #   home.ps1   igual que settings.ps1, pero se muestra dentro de su tarjeta en la portada. Para
@@ -845,6 +848,7 @@ function Show-ToolPage([string]$Id) {
     $first = $script:page -ne "tool:$Id"
     $script:page = "tool:$Id"
     $script:PageSignature = $null
+    $script:ToolSubPage = $null
 
     $panel = New-Ui '<StackPanel/>'
     $desc = New-Hint $t.description
@@ -879,9 +883,24 @@ function Show-ToolPage([string]$Id) {
     # Ajustes propios de la herramienta
     if ($t.HasSettings -and $state -ne 'NotInstalled') {
         # En un bloque propio para que sus variables no pisen las de aquí ($script: sigue siendo el gestor)
+        $script:ToolSubPage = $null
         $settings = & { param($path) . $path } (Join-Path $t.Dir 'settings.ps1')
+        if ($script:ToolSubPage) {
+            # Subpágina: solo lo suyo
+            $panel = New-Ui '<StackPanel/>'
+            foreach ($el in @($settings)) { if ($el -is [Windows.UIElement]) { [void]$panel.Children.Add($el) } }
+            $script:settingsSignature = $script:PageSignature
+            $script:PageSignature = { Get-ToolPageSignature }
+            $script:lastSignature = Get-ToolPageSignature
+            Set-Page $panel $script:ToolSubPage.Title $true
+            if ($first -or $script:ToolSubPage.Title -ne $script:lastSubPageTitle) { $ui.Scroll.ScrollToTop() }
+            $script:lastSubPageTitle = $script:ToolSubPage.Title
+            return
+        }
         foreach ($el in @($settings)) { if ($el -is [Windows.UIElement]) { [void]$panel.Children.Add($el) } }
     }
+    $script:ToolSubPage = $null
+    $script:lastSubPageTitle = $null
     if ($t.hotkey -and $state -ne 'NotInstalled') { [void]$panel.Children.Add((New-HotkeySection $t)) }
     if ($t.HasUpdates) { [void]$panel.Children.Add((New-UpdateSection $t)) }
     else { [void]$panel.Children.Add((New-ToolkitManagedSection $t)) }
@@ -1495,6 +1514,7 @@ function New-ToolkitUpdateCard {
 
 $ui.BackButton.Add_Click({
     if ($script:page -like 'log:*') { Show-ToolPage ($script:page.Substring(4)) }
+    elseif ($script:page -like 'tool:*' -and $script:ToolSubPage) { Invoke-Safe { & $script:ToolSubPage.Back }; Update-Page }
     elseif ($script:page -in 'order', 'startup') { Show-SettingsPage }
     else { Show-Home -Quick }
 })

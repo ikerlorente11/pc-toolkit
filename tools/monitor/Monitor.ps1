@@ -148,9 +148,25 @@ function Get-Level($Def, [double]$V) {
 
 $Inv = [Globalization.CultureInfo]::InvariantCulture
 
+# Lecturas de la tarea elevada, guardando cada una unos segundos: si una vuelta no se puede leer el archivo (la
+# tarea lo está cambiando justo entonces) o un dato no viene (un juego que deja de pintar un momento), se sigue
+# viendo el último en vez de parpadear a «–»
+$script:hostCache = @{}
+function Get-HostValues {
+    $now = [DateTime]::UtcNow
+    $fresh = Read-MonitorHostValues
+    if ($fresh) { foreach ($k in $fresh.Keys) { $script:hostCache[$k] = @{ V = $fresh[$k]; At = $now } } }
+    $h = @{}
+    foreach ($k in @($script:hostCache.Keys)) {
+        $e = $script:hostCache[$k]
+        if (($now - $e.At).TotalSeconds -le 5) { $h[$k] = $e.V } else { $script:hostCache.Remove($k) }
+    }
+    if ($h.Count) { $h }
+}
+
 function Update-Values {
     $vals = $sensors.Read($script:wants)
-    $hostVals = if ($script:hostWants) { Read-MonitorHostValues }
+    $hostVals = if ($script:hostWants) { Get-HostValues }
     foreach ($id in @($script:cells.Keys)) {
         $c = $script:cells[$id]; $d = $c.Def
         if ($id -eq 'time') { $c.Num.Text = (Get-Date).ToString('HH:mm'); continue }
