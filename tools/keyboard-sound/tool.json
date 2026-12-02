@@ -6,6 +6,7 @@
   "category": "Sonido",
   "description": "Reproduce un sonido cada vez que se pulsa una tecla. Permite elegir entre varios sonidos, ajustar su volumen sin cambiar el del sistema y decidir si se activa al iniciar sesión.",
   "task": "PcToolkitKeyboardSound",
+  "startup": "task", "startupDetail": "Los sonidos al pulsar teclas, desde que inicias sesión.",
   "process": "KeyboardSound\\.ps1",
   "log": "KeyboardSound.log"
 }

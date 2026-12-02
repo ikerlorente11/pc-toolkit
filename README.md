@@ -8,8 +8,9 @@ configurarlas, instalarlas o quitarlas.
 
 Funciona en Windows 10/11, **sin permisos de administrador** y sin instalar nada
 aparte de PowerShell, que ya viene con Windows. Las herramientas que integran programas de
-otros (**Everything**, **LocalSend** y **Jarvis**) los instalan solas si faltan; de todas ellas,
-solo Everything pide permisos de administrador, una vez, para su servicio de indexado.
+otros (**Everything**, **LocalSend**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
+ellas, solo Everything (para su servicio de indexado) y el Monitor (para la temperatura de la CPU y los FPS)
+piden permisos de administrador, una vez.
 
 ## Herramientas
 
@@ -21,6 +22,7 @@ solo Everything pide permisos de administrador, una vez, para su servicio de ind
 | **Everything** | Con **Ctrl + Alt + F** abre una ventana para buscar cualquier archivo o carpeta del PC por su nombre al instante, con el índice de [Everything](https://www.voidtools.com) (voidtools). Abre el resultado, su carpeta o copia su ruta sin tocar el ratón. |
 | **Juegos** | Al abrir cada juego de la lista, desactiva el HDR de su pantalla mientras está abierto (los juegos sin HDR se ven lavados con él) y lo pone en ventana sin bordes ocupando justo la pantalla elegida: se ve como en pantalla completa, pero no se minimiza al pasar a otra pantalla. |
 | **Modo juegos** | Los emuladores (KytyPS5...) van mucho más lentos con el hipervisor de Windows (Hyper-V/VBS), que WSL2 y Docker necesitan. Crea una entrada de arranque sin hipervisor ni VBS: se cambia de modo desde su tarjeta o desde el aviso que sale al abrir un emulador (y al abrir Docker o WSL en modo juegos, ofrece volver). El modo se mantiene en cada reinicio hasta que lo cambies. Pide administrador una sola vez, al instalarla. |
+| **Monitor** | Una ventanita siempre encima, donde la pongas, con lo que elijas: FPS, tiempo por fotograma y 1 % más lentos; uso, temperatura, frecuencia y consumo de CPU y GPU; VRAM, memoria, disco, red, ventiladores, batería y hora. Perfiles (Juegos, Trabajo, Completo o los tuyos) con sus datos, su aspecto, su sitio y su atajo. **Ctrl + Alt + O** la muestra u oculta. |
 | **La Estantería** | Lector de cómics, manga y libros (cbz, cbr, cb7, pdf, djvu, epub, mobi, fb2…) de tus carpetas, de catálogos y de bibliotecas ([tu Archivador](https://github.com/ikerlorente11/estanteria), OPDS, Komga, Kavita, WebDAV, Suwayomi), con el progreso, notas y marcadores sincronizados con la web y el móvil. **Ctrl + Alt + L** la abre; los cómics y libros del Explorador se abren con ella. |
 | **El Puntero** | Usa el móvil como ratón y teclado del PC por la wifi, con la [app de Android](https://github.com/ikerlorente11/puntero): touchpad con gestos, botones de ratón, modo aire (mueves el puntero girando el móvil), teclado en directo con dictado, multimedia y volumen, presentaciones, ventanas y apps, webs y apagar o bloquear el PC. Se empareja con un QR y va cifrado. |
 | **El Reproductor** | Reproductor de música: la de tus carpetas, con letras sincronizadas, listas y las teclas multimedia, y cualquier canción, disco o artista del catálogo sin descargarlo (suena desde YouTube Music). Con su motor de descargas (se instala desde la app) busca artistas, discos y canciones aunque no los tengas y los baja a tu PC; sigue a tus artistas y lo nuevo llega solo. Conectado a [tu Archivador](https://github.com/ikerlorente11/reproductor), toda la música de tu nube, sin conexión, historial y «seguir escuchando» entre dispositivos. También Navidrome/Subsonic y Jellyfin. Mini reproductor siempre encima (una tarjeta o una barra, donde la pongas), lo que más escuchas en el inicio y la información de cada canción. Todas las canciones igual de fuertes y sin silencios, ecualizador de 10 bandas, volumen extra y elegir la salida; temporizador para dormir, radio al acabar la cola y seguir sonando en la bandeja al cerrar. **Ctrl + Alt + M** lo abre. |
@@ -76,8 +78,20 @@ defecto, arranca con Windows.
   La vista y los grupos plegados se recuerdan.
 - **Orden**: en Ajustes → Portada → Orden de las herramientas se cambia con flechas; por
   defecto es alfabético por nombre.
-- **Ajustes** (rueda dentada): iniciar con Windows, actualizaciones (ver abajo), abrir la
-  carpeta y salir.
+- **Ajustes** (rueda dentada): iniciar con Windows, aplicaciones de arranque (ver abajo),
+  actualizaciones (ver abajo), abrir la carpeta y salir.
+
+### Aplicaciones de arranque
+
+En **Ajustes → Aplicaciones de arranque** se elige qué se abre solo al iniciar sesión:
+
+- **PC Toolkit**: el gestor y cada herramienta instalada que tenga algo que arrancar (las que se quedan
+  vigilando, como Audio AutoSwitch o el Monitor, y las apps, como El Puntero, El Reproductor o La Estantería).
+  Quitar una no la desactiva: sigue funcionando si la abres tú. Lo elegido se mantiene al actualizar.
+- **Otras aplicaciones**: todo lo demás que arranca con Windows (registro, carpeta Inicio y apps de la
+  Tienda), con un interruptor como en el Administrador de tareas. No se borra nada: se marca como
+  deshabilitado igual que lo hace Windows, así que también se ve en el Administrador de tareas. Las de
+  «todos los usuarios» piden permisos de administrador al cambiarlas.
 
 ### Actualizaciones
 
@@ -301,12 +315,51 @@ En su página de ajustes:
     pantalla entera, Windows la trata como pantalla completa y no saca la barra oculta encima.
 - **HDR ahora**: interruptor por pantalla para cambiarlo a mano (como **Win + Alt + B**).
 
+### Monitor
+
+Una ventanita encima de todo con los datos del perfil activo, una línea por grupo (FPS, CPU, GPU, RAM,
+disco, red, PC) o todo en una fila. Los valores se ponen en amarillo o rojo cuando algo se pasa (temperatura
+alta, pocos FPS, batería baja...).
+
+- **Moverla**: arrástrala con el ratón a cualquier sitio de cualquier pantalla; cerca de un borde se pega a él.
+  Recuerda dónde está **en cada perfil**, y si crece (más datos, números más largos) crece hacia dentro de la
+  pantalla. Si desconectas la pantalla en la que estaba, pasa a la más cercana. También hay botones para
+  llevarla a una esquina.
+- **Siempre encima**: no roba el foco al juego al pulsarla, no sale en Alt + Tab y se vuelve a poner
+  encima cada segundo. No puede salir encima de los juegos en **pantalla completa exclusiva** (los que
+  cambian la resolución): ponlos en ventana sin bordes (la herramienta **Juegos** lo hace sola).
+- **Perfiles**: Juegos (FPS, CPU, GPU, VRAM, RAM), Trabajo (CPU, RAM, disco y red, en una fila) y Completo
+  (todo), y los que crees o dupliques. Cada uno con sus datos, disposición, tamaño, fondo, sitio y atajo
+  (**Ctrl + Shift + Alt + 1, 2, 3...**): el atajo de un perfil lo muestra y, si ya se ve, lo oculta.
+  **Ctrl + Shift + Alt + O** pasa al siguiente y **Ctrl + Alt + O** la muestra u oculta. En la portada hay
+  un botón por perfil.
+- **Dejar pasar los clics**: los clics van a lo que haya debajo (mientras tanto no se puede arrastrar).
+- **Actualizar cada** medio segundo, 1 o 2 segundos. Solo se lee lo que muestra el perfil.
+
+Lo que se lee sin permisos: uso de CPU (y frecuencia), memoria, disco, red y batería con los contadores de
+Windows; uso de la GPU y VRAM de cualquier tarjeta, y en las **NVIDIA** también temperatura, consumo,
+frecuencia y ventilador (NVML, del propio driver). Lo que necesita administrador lo lee una tarea aparte
+(`PcToolkitMonitorSensors`) que la ventana lanza sin aviso de UAC y que se cierra sola con ella:
+
+- **Temperatura, consumo y frecuencia real de la CPU, ventiladores y temperatura de los discos** (y de las
+  GPU que no son NVIDIA), con [LibreHardwareMonitor](https://github.com/LibreHardwareMonitor/LibreHardwareMonitor)
+  (MPL 2.0) y su driver [PawnIO](https://pawnio.eu), que se instala con winget.
+- **FPS, tiempo por fotograma y 1 % más lentos** del programa en primer plano, con
+  [PresentMon](https://github.com/GameTechDev/PresentMon) (Intel, MIT).
+
+Al instalar el Monitor se pide permiso de administrador **una vez** para instalar PawnIO, descargar esas dos
+herramientas (versiones fijas, comprobadas con SHA-256) en `%ProgramFiles%\PC Toolkit\Monitor`, donde solo
+los administradores pueden cambiarlas, y registrar esa tarea. Si no se da, el Monitor funciona sin esos
+datos y se puede repetir con **Activarlos** en su página. Al desinstalarlo se quita todo menos PawnIO, que
+usan otros programas (se quita desde Configuración → Aplicaciones).
+
 ### Keyboard Sound
 
 - **Sonido**: pato, rana, maullido, "ahh" o "yiahhh"; al elegirlo se reproduce una muestra.
 - **Volumen**: el de los sonidos, sin cambiar el del sistema.
 - **Probar**: campo para escribir y escuchar el sonido y el volumen elegidos.
-- **Iniciar con Windows**: si está desactivado, solo suena mientras la herramienta esté activada.
+- **Iniciar con Windows**: si está desactivado, solo suena mientras la herramienta esté activada (es el
+  mismo interruptor que en Ajustes → Aplicaciones de arranque).
 
 ### LocalSend
 
@@ -422,6 +475,7 @@ Crea `tools/<id>/` con:
 | `home.ps1` | no | Bloque dentro de su tarjeta en la portada del panel (mismos helpers). Su firma (`$script:HomeSignatures['<id>']`) se mira cada 2 s con el panel abierto: que sea barata (`Test-ProcessRunning` en vez de `Get-Process`) |
 | `*.cs` | no | Código C# que necesite: cárgalo con `Import-ToolkitType '<Tipo>' -Path ...` (se compila una sola vez) en vez de `Add-Type` |
 | `hotkey` en `tool.json` | no | `{ "keys": "Ctrl+Alt+A", "script": "x.ps1" }`: atajo global mientras esté activa (el usuario puede cambiarlo; se guarda en `data\hotkeys.json`); el script devuelve el texto del aviso (si no devuelve nada, no hay aviso) |
+| `startup` en `tool.json` | no | Si tiene algo que arrancar al iniciar sesión (sale en Ajustes → Aplicaciones de arranque): `"task"` si su tarea arranca al iniciar sesión (el gestor le quita o le pone ese disparador), o `{ "exe": "%LOCALAPPDATA%\\...\\app.exe", "args": "..." }` para abrir esa app; con `startupDetail`, el texto bajo su interruptor |
 | `disable.ps1` | no | Deja el sistema como estaba al desactivarla |
 | `update.ps1` + `"updates": true` en `tool.json` | no | Si instala un programa con versiones propias: con `-Action info` devuelve `Installed` (versión instalada), `InUse` (está abierto y actualizarlo obligaría a cerrarlo) y `Elevated` (actualizarlo pide admin: entonces nunca se actualiza solo); con `-Action latest`, la última versión publicada (pocas llamadas a la red); con `-Action update`, lo actualiza y devuelve la versión nueva (con `-Auto`, sin cerrarlo nunca). El gestor añade la sección Actualizaciones y lo revisa con los demás (ver `core/Toolkit.psm1`) |
 

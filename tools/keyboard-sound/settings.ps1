@@ -85,10 +85,10 @@ $test.Add_PreviewKeyDown({
 
 # 4. Inicio
 [void]$panel.Children.Add((New-SectionHeader 'Inicio'))
-[void]$panel.Children.Add((New-ToggleRow 'Iniciar con Windows' 'Activa los sonidos automáticamente al iniciar sesión.' $cfg.StartWithWindows {
-    param($a, $on)
-    Set-KeyboardSoundSetting 'StartWithWindows' $on
-    Register-KeyboardSoundTask $on
-} $null))
+$ksTool = $tools | Where-Object id -eq 'keyboard-sound'
+[void]$panel.Children.Add((New-ToggleRow 'Iniciar con Windows' 'Activa los sonidos automáticamente al iniciar sesión. También en Ajustes › Aplicaciones de arranque.' (Test-ToolStartup $ksTool) {
+    param($t, $on)
+    Set-ToolStartup $t $on
+} $ksTool))
 
 $panel

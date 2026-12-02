@@ -7,6 +7,7 @@
   "description": "Lector de cómics, manga y libros (cbz, cbr, cb7, pdf, djvu, epub, mobi, fb2…) de tus carpetas de este PC, de catálogos y de bibliotecas (tu Archivador, OPDS, Komga, Kavita, WebDAV, Suwayomi), con el progreso, las notas y los marcadores sincronizados con tu Archivador. Descarga para leer sin conexión en la carpeta que elijas. Instala la app de escritorio La Estantería (se descarga de las releases de PC Toolkit) y la abre con un atajo de teclado; los cómics y libros del Explorador se abren con ella.",
   "installNote": "Descarga e instala la app La Estantería para el usuario actual, sin permisos de administrador.",
   "task": "PcToolkitEstanteria",
+  "startup": { "exe": "%LOCALAPPDATA%\\La Estantería\\la-estanteria.exe" }, "startupDetail": "Abre La Estantería al iniciar sesión.",
   "log": "Estanteria.log",
   "updates": true,
   "hotkey": { "keys": "Ctrl+Alt+L", "script": "hotkey.ps1", "description": "Abre La Estantería" }

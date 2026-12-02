@@ -1,0 +1,14 @@
+{
+  "id": "monitor",
+  "name": "Monitor",
+  "icon": "E9D9",
+  "summary": "CPU, GPU, FPS y temperaturas a la vista",
+  "category": "Juegos",
+  "description": "Una ventanita siempre encima con lo que elijas: FPS, tiempo por fotograma y 1 % más lentos del juego; uso, temperatura, frecuencia y consumo de la CPU y de la GPU, memoria de vídeo y ventilador; memoria; actividad, velocidad y temperatura del disco; red; ventiladores, batería y hora. Se pone donde quieras de cualquier pantalla y recuerda dónde. Con perfiles (Juegos, Trabajo, Completo o los tuyos), cada uno con sus datos, su aspecto, su sitio y su atajo de teclado para cambiar de uno a otro. La temperatura de la CPU, los ventiladores y los FPS piden permisos de administrador una vez.",
+  "installNote": "Pide permisos de administrador una vez para la temperatura de la CPU, los ventiladores y los FPS: instala el driver PawnIO y descarga LibreHardwareMonitor y PresentMon. Si no los das, se instala igual sin esos datos.",
+  "task": "PcToolkitMonitor",
+  "startup": "task", "startupDetail": "La ventana del Monitor (si la dejaste oculta, solo sus atajos).",
+  "process": "monitor\\\\Monitor\\.ps1",
+  "log": "Monitor.log",
+  "hotkey": { "keys": "Ctrl+Alt+O", "script": "hotkey.ps1", "description": "Muestra u oculta la ventana del Monitor" }
+}

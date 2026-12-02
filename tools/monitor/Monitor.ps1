@@ -1,0 +1,393 @@
+﻿# Monitor.ps1 - Ventana del Monitor: acción de la tarea "PcToolkitMonitor" (al iniciar sesión y al activarla).
+# Una ventanita encima de todo con los datos del perfil activo, una línea por grupo (FPS, CPU, GPU...) o todo en
+# una fila. Se arrastra con el ratón a cualquier sitio de cualquier pantalla y recuerda dónde está para cada
+# perfil (pegada al borde más cercano: si crece, crece hacia dentro). Los atajos de los perfiles los registra
+# ella misma; el de mostrar u ocultar es el del gestor (hotkey.ps1). Todo lo demás lo lee de config.json.
+#
+# No sale encima de los juegos en pantalla completa exclusiva (los que cambian la resolución de la pantalla):
+# para eso, ponlos en ventana sin bordes (la herramienta Juegos lo hace sola).
+
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName PresentationFramework, PresentationCore, WindowsBase, System.Windows.Forms
+Import-Module (Join-Path $PSScriptRoot '..\..\core\Toolkit.psm1')
+. (Join-Path $PSScriptRoot 'common.ps1')
+
+$mutex = New-Object Threading.Mutex($false, 'PcToolkit.Monitor')
+try { $owned = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
+if (-not $owned) { return }
+
+$sensors = New-Object PcToolkit.Monitor.Sensors
+$app = New-Object Windows.Application
+$app.ShutdownMode = 'OnExplicitShutdown'
+
+$win = [Windows.Markup.XamlReader]::Parse(@'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="PC Toolkit · Monitor" WindowStyle="None" AllowsTransparency="True" Background="Transparent"
+        ResizeMode="NoResize" Topmost="True" ShowInTaskbar="False" ShowActivated="False" SizeToContent="WidthAndHeight"
+        UseLayoutRounding="True" FontFamily="Segoe UI" TextOptions.TextFormattingMode="Display">
+  <Border x:Name="Card" CornerRadius="8" Padding="10,5,10,6" Cursor="SizeAll" BorderThickness="1">
+    <StackPanel>
+      <TextBlock x:Name="Banner" Visibility="Collapsed" Foreground="#FFFFFF" FontWeight="SemiBold" Margin="0,0,0,3"/>
+      <StackPanel x:Name="Rows">
+        <StackPanel.Effect><DropShadowEffect BlurRadius="4" ShadowDepth="0" Opacity="0.9" Color="Black"/></StackPanel.Effect>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>
+'@)
+$card   = $win.FindName('Card')
+$rows   = $win.FindName('Rows')
+$banner = $win.FindName('Banner')
+
+$script:cfg       = $null
+$script:cfgStamp  = [DateTime]::MinValue
+$script:profile   = $null
+$script:layoutSig = $null
+$script:posSig    = $null
+$script:keysSig   = $null
+$script:cells     = @{}
+$script:wants     = New-Object 'System.Collections.Generic.HashSet[string]'
+$script:hostWants = @()
+$script:dragging  = $false
+$script:bannerUntil = $null
+$script:hostStartAt = [DateTime]::MinValue
+$script:setupCheck  = @{ At = [DateTime]::MinValue; Ok = $false }
+$script:screenSig = $null
+$script:lastError = $null
+
+function Write-Error2([string]$Where, $Err) {
+    $msg = "$Where`: $($Err.Exception.Message)"
+    if ($msg -ne $script:lastError) { Write-MonitorLog "ERROR $msg"; $script:lastError = $msg }   # sin repetirlo en cada vuelta
+}
+
+function New-Brush([string]$Color) { $b = New-Object Windows.Media.SolidColorBrush ([Windows.Media.ColorConverter]::ConvertFromString($Color)); $b.Freeze(); $b }
+$White = New-Brush '#FFFFFF'
+$Dim   = New-Brush '#A6FFFFFF'
+$Warn  = New-Brush '#FFC857'
+$Crit  = New-Brush '#FF5C5C'
+$Na    = New-Brush '#66FFFFFF'
+$Figure = [string][char]0x2007   # espacio del ancho de una cifra: los números no bailan
+
+# --- La ventana con los datos del perfil activo ---
+
+function Build-Overlay {
+    $p = $script:profile
+    $fs = $script:MonitorFontSizes[$p.Size]
+    $alpha = [byte][Math]::Round($p.Opacity * 2.55)
+    $card.Background = New-Object Windows.Media.SolidColorBrush ([Windows.Media.Color]::FromArgb($alpha, 18, 18, 20))
+    $card.BorderBrush = New-Object Windows.Media.SolidColorBrush ([Windows.Media.Color]::FromArgb([byte][Math]::Min(255, $alpha / 3), 255, 255, 255))
+    $banner.FontSize = $fs
+    $rows.Children.Clear()
+    $rows.Orientation = if ($p.Layout -eq 'horizontal') { 'Horizontal' } else { 'Vertical' }
+    $script:cells = @{}
+    $groups = @($script:MonitorGroups.Keys | Where-Object { $g = $_; $p.Metrics | Where-Object { $script:MonitorMetrics[$_].Group -eq $g } })
+    if (-not $groups) {
+        $t = New-Object Windows.Controls.TextBlock
+        $t.Text = "$($p.Name): elige qué mostrar en PC Toolkit"
+        $t.Foreground = $Dim; $t.FontSize = $fs
+        [void]$rows.Children.Add($t)
+    }
+    for ($gi = 0; $gi -lt $groups.Count; $gi++) {
+        $g = $script:MonitorGroups[$groups[$gi]]
+        $line = New-Object Windows.Controls.StackPanel
+        $line.Orientation = 'Horizontal'
+        $line.Margin = if ($p.Layout -eq 'horizontal') { if ($gi -lt $groups.Count - 1) { '0,0,16,0' } else { '0' } } else { '0,1,0,1' }
+        $label = New-Object Windows.Controls.TextBlock
+        $label.Text = $g.Label
+        $label.Foreground = New-Brush $g.Color
+        $label.FontWeight = 'Bold'
+        $label.FontSize = $fs * 0.82
+        $label.VerticalAlignment = 'Center'
+        if ($p.Layout -ne 'horizontal') { $label.Width = $fs * 3.3 }
+        [void]$line.Children.Add($label)
+        foreach ($id in $script:MonitorMetrics.Keys) {
+            $d = $script:MonitorMetrics[$id]
+            if ($d.Group -ne $groups[$gi] -or $p.Metrics -notcontains $id) { continue }
+            $tb = New-Object Windows.Controls.TextBlock
+            $tb.Margin = '8,0,0,0'
+            $tb.FontSize = $fs
+            $tb.VerticalAlignment = 'Center'
+            [Windows.Documents.Typography]::SetNumeralAlignment($tb, 'Tabular')
+            $pre = New-Object Windows.Documents.Run
+            $pre.FontSize = $fs * 0.78; $pre.Foreground = $Dim
+            $num = New-Object Windows.Documents.Run
+            $num.FontWeight = 'SemiBold'; $num.Foreground = $White
+            $unit = New-Object Windows.Documents.Run
+            $unit.FontSize = $fs * 0.78; $unit.Foreground = $Dim
+            if ($d.Prefix) { $pre.Text = "$($d.Prefix) " }
+            if ($d.Unit) { $unit.Text = " $($d.Unit)" }
+            $tb.Inlines.Add($pre); $tb.Inlines.Add($num); $tb.Inlines.Add($unit)
+            $num.Text = $Figure * $d.Digits
+            [void]$line.Children.Add($tb)
+            $script:cells[$id] = @{ Num = $num; Unit = $unit; Pre = $pre; Def = $d }
+        }
+        [void]$rows.Children.Add($line)
+    }
+}
+
+# Valor -> texto del número y su unidad
+function Format-Value([string]$Id, [double]$V, $Values) {
+    switch ($Id) {
+        'cpu.clock' { return @(($V / 1000).ToString('0.0'), 'GHz') }
+        { $_ -in 'gpu.vram', 'ram.used' } { return @($V.ToString('0.0'), 'GB') }
+        'frametime' { return @($V.ToString('0.0'), 'ms') }
+        { $_ -in 'disk.read', 'disk.write', 'net.down', 'net.up' } {
+            if ($V -ge 1048576) { return @(($V / 1048576).ToString('0.0'), 'MB/s') }
+            return @(($V / 1024).ToString('0'), 'KB/s')
+        }
+        default { return @($V.ToString('0'), $script:MonitorMetrics[$Id].Unit) }
+    }
+}
+
+function Get-Level($Def, [double]$V) {
+    if ($null -eq $Def.Warn) { return $White }
+    if ($Def.Low) { if ($V -le $Def.Crit) { $Crit } elseif ($V -le $Def.Warn) { $Warn } else { $White } }
+    else { if ($V -ge $Def.Crit) { $Crit } elseif ($V -ge $Def.Warn) { $Warn } else { $White } }
+}
+
+$Inv = [Globalization.CultureInfo]::InvariantCulture
+
+function Update-Values {
+    $vals = $sensors.Read($script:wants)
+    $hostVals = if ($script:hostWants) { Read-MonitorHostValues }
+    foreach ($id in @($script:cells.Keys)) {
+        $c = $script:cells[$id]; $d = $c.Def
+        if ($id -eq 'time') { $c.Num.Text = (Get-Date).ToString('HH:mm'); continue }
+        $v = [double]::NaN
+        if ($vals.ContainsKey($id)) { $v = $vals[$id] }
+        # De la tarea elevada: lo suyo, la frecuencia real de la CPU y la temperatura de las GPU que no son NVIDIA
+        if ($hostVals -and $hostVals.ContainsKey($id) -and ($d.Host -or $id -eq 'cpu.clock' -or [double]::IsNaN($v))) {
+            $hv = 0.0
+            if ([double]::TryParse($hostVals[$id], [Globalization.NumberStyles]::Float, $Inv, [ref]$hv)) { $v = $hv }
+        }
+        if ([double]::IsNaN($v)) {
+            $c.Num.Text = '–'.PadLeft($d.Digits, [char]0x2007)
+            $c.Num.Foreground = $Na
+            continue
+        }
+        $f = Format-Value $id $v $vals
+        $c.Num.Text = $f[0].PadLeft($d.Digits, [char]0x2007)
+        if ($f[1] -ne $d.Unit -or $c.Unit.Text) { $c.Unit.Text = if ($f[1]) { " $($f[1])" } else { '' } }
+        $level = Get-Level $d $v
+        if ($id -eq 'bat.level') {
+            $charging = $vals.ContainsKey('bat.charging') -and $vals['bat.charging'] -gt 0
+            $c.Pre.Text = if ($charging) { 'bat ⚡ ' } else { 'bat ' }
+            if ($charging) { $level = $White }
+        }
+        $c.Num.Foreground = $level
+    }
+    if ($hostVals -and $hostVals['fps.app'] -and $script:cells.ContainsKey('fps')) { $win.ToolTip = "FPS de $($hostVals['fps.app'])" }
+}
+
+# --- Posición: guardada por perfil, pegada al borde más cercano de su pantalla ---
+
+function Get-Scale {
+    $src = [Windows.PresentationSource]::FromVisual($win)
+    if ($src) { $src.CompositionTarget.TransformToDevice.M11 } else { 1.0 }
+}
+
+# Zona útil (sin la barra de tareas) de la pantalla en la que está ese punto, o la más cercana, en DIP
+function Get-WorkArea([double]$X, [double]$Y) {
+    $s = Get-Scale
+    $wa = [Windows.Forms.Screen]::FromPoint((New-Object Drawing.Point ([int]($X * $s)), ([int]($Y * $s)))).WorkingArea
+    New-Object Windows.Rect ($wa.X / $s), ($wa.Y / $s), ($wa.Width / $s), ($wa.Height / $s)
+}
+
+function Get-PositionSig($Pos) {
+    if (-not $Pos) { return 'none' }
+    [string]::Format($Inv, '{0:0.#}|{1:0.#}|{2}|{3}', $Pos.X, $Pos.Y, $Pos.Right, $Pos.Bottom)
+}
+
+function Set-OverlayPosition {
+    $w = $win.ActualWidth; $h = $win.ActualHeight
+    if ($w -le 0) { return }
+    $pos = $script:profile.Position
+    if ($pos) {
+        $left = if ($pos.Right) { $pos.X - $w } else { $pos.X }
+        $top  = if ($pos.Bottom) { $pos.Y - $h } else { $pos.Y }
+    } else {
+        $wa = [Windows.SystemParameters]::WorkArea
+        $left = $wa.Left + 16; $top = $wa.Top + 16
+    }
+    # Dentro de su pantalla (si se desconectó, en la más cercana)
+    $wa = Get-WorkArea ($left + $w / 2) ($top + $h / 2)
+    $left = [Math]::Max($wa.Left, [Math]::Min($left, $wa.Right - $w))
+    $top  = [Math]::Max($wa.Top, [Math]::Min($top, $wa.Bottom - $h))
+    $win.Left = $left; $win.Top = $top
+}
+
+function Save-OverlayPosition {
+    $w = $win.ActualWidth; $h = $win.ActualHeight
+    $left = $win.Left; $top = $win.Top
+    $wa = Get-WorkArea ($left + $w / 2) ($top + $h / 2)
+    $snap = 24; $gap = 8
+    if ($left - $wa.Left -lt $snap) { $left = $wa.Left + $gap }
+    if ($wa.Right - ($left + $w) -lt $snap) { $left = $wa.Right - $w - $gap }
+    if ($top - $wa.Top -lt $snap) { $top = $wa.Top + $gap }
+    if ($wa.Bottom - ($top + $h) -lt $snap) { $top = $wa.Bottom - $h - $gap }
+    $right  = ($left + $w / 2) -gt ($wa.Left + $wa.Width / 2)
+    $bottom = ($top + $h / 2) -gt ($wa.Top + $wa.Height / 2)
+    $pos = [ordered]@{
+        X = [Math]::Round($(if ($right) { $left + $w } else { $left }), 1)
+        Y = [Math]::Round($(if ($bottom) { $top + $h } else { $top }), 1)
+        Right = $right; Bottom = $bottom
+    }
+    $script:profile.Position = $pos
+    $script:posSig = Get-PositionSig $pos
+    Set-OverlayPosition
+    $id = $script:profile.Id
+    Update-MonitorConfig { param($c) (Get-MonitorProfile $c $id).Position = $pos }
+}
+
+$card.Add_MouseLeftButtonDown({
+    param($s, $e)
+    $script:dragging = $true
+    try { $win.DragMove() } catch {}
+    $script:dragging = $false
+    try { Save-OverlayPosition } catch { Write-Error2 'guardar posición' $_ }
+})
+$win.Add_SizeChanged({ if (-not $script:dragging) { Set-OverlayPosition } })
+$win.Add_SourceInitialized({
+    $script:hwnd = (New-Object Windows.Interop.WindowInteropHelper $win).Handle
+    [PcToolkit.Monitor.Overlay]::SetStyle($script:hwnd, [bool]$script:cfg.ClickThrough)
+})
+
+# --- Perfiles y atajos ---
+
+$hotkeys = New-Object PcToolkit.Monitor.HotkeyHost
+$script:hotkeyMap = @{}
+
+function Register-ProfileHotkeys {
+    $hotkeys.Clear()
+    $script:hotkeyMap = @{}
+    $list = @(@{ Keys = $script:cfg.NextHotkey; Target = '>next' })
+    foreach ($p in $script:cfg.Profiles) { $list += @{ Keys = $p.Hotkey; Target = $p.Id } }
+    $id = 1
+    foreach ($h in $list) {
+        if (-not $h.Keys) { continue }
+        $k = ConvertFrom-MonitorHotkey $h.Keys
+        if ($k[1] -and $hotkeys.Register($id, $k[0], $k[1])) { $script:hotkeyMap[$id] = $h.Target }
+        elseif ($k[1]) { Write-MonitorLog "Atajo $($h.Keys) ocupado por otra aplicación" }
+        $id++
+    }
+}
+
+# Muestra un perfil (">next": el siguiente). Si ya se está viendo, el atajo de ese perfil lo oculta.
+function Switch-Profile([string]$Target) {
+    $ids = @($script:cfg.Profiles | ForEach-Object { $_.Id })
+    $current = $script:cfg.Active
+    if ($Target -eq '>next') { $Target = $ids[([array]::IndexOf($ids, $current) + 1) % $ids.Count] }
+    $visible = -not ($Target -eq $current -and $script:cfg.Visible -and $win.IsVisible)
+    Update-MonitorConfig { param($c) $c.Active = $Target; $c.Visible = $visible }
+    Sync-Config
+    if ($visible) { Show-Banner (Get-MonitorProfile $script:cfg).Name }
+}
+
+function Show-Banner([string]$Text) {
+    $banner.Text = $Text
+    $banner.Visibility = 'Visible'
+    $script:bannerUntil = (Get-Date).AddSeconds(1.5)
+}
+
+$hotkeys.Add_Pressed({
+    try { $t = $script:hotkeyMap[$hotkeys.LastId]; if ($t) { Switch-Profile $t } } catch { Write-Error2 'atajo' $_ }
+})
+
+# --- Configuración: se vuelve a leer cuando cambia el archivo ---
+
+function Sync-Config {
+    $stamp = [IO.File]::GetLastWriteTimeUtc($script:MonitorConfigFile)
+    if ($script:cfg -and $stamp -eq $script:cfgStamp) { return }
+    $script:cfgStamp = $stamp
+    $script:cfg = Get-MonitorConfig
+    $p = Get-MonitorProfile $script:cfg
+    $script:profile = $p
+
+    $layout = "$($p.Id)|$($p.Metrics -join ',')|$($p.Layout)|$($p.Size)|$($p.Opacity)"
+    if ($layout -ne $script:layoutSig) {
+        $script:layoutSig = $layout
+        Build-Overlay
+        $script:wants.Clear()
+        foreach ($m in $p.Metrics) { [void]$script:wants.Add($m) }
+        if ($p.Metrics -contains 'gpu.vram') { [void]$script:wants.Add('gpu.vram') }
+        # A la tarea elevada solo se le pide lo que no se puede leer sin permisos
+        $script:hostWants = @($p.Metrics | Where-Object { $script:MonitorMetrics[$_].Host -or ($_ -eq 'gpu.temp' -and -not $sensors.HasNvidia) -or $_ -eq 'cpu.clock' })
+        if (-not ($script:hostWants | Where-Object { $_ -ne 'cpu.clock' })) { $script:hostWants = @() }   # solo por la frecuencia no se lanza
+        $script:posSig = $null
+        if ($win.IsVisible) { Update-Values }
+    }
+    $keys = "$($script:cfg.NextHotkey)|" + (@($script:cfg.Profiles | ForEach-Object { "$($_.Id)=$($_.Hotkey)" }) -join ',')
+    if ($keys -ne $script:keysSig) { $script:keysSig = $keys; Register-ProfileHotkeys }
+    if ($script:hwnd) { [PcToolkit.Monitor.Overlay]::SetStyle($script:hwnd, [bool]$script:cfg.ClickThrough) }
+    $dataTimer.Interval = [TimeSpan]::FromMilliseconds($script:cfg.Interval)
+
+    if ($script:cfg.Visible -and -not $win.IsVisible) {
+        $win.Show()
+        Update-Values
+        $dataTimer.Start()
+    } elseif (-not $script:cfg.Visible -and $win.IsVisible) {
+        $win.Hide()
+        $dataTimer.Stop()
+    }
+    $sig = Get-PositionSig $p.Position
+    if ($sig -ne $script:posSig -and -not $script:dragging) { $script:posSig = $sig; $win.UpdateLayout(); Set-OverlayPosition }
+}
+
+# --- Tarea elevada (temperaturas de la CPU, ventiladores, FPS) ---
+
+function Test-SetupReady {
+    if (([DateTime]::UtcNow - $script:setupCheck.At).TotalSeconds -gt 60) {
+        $script:setupCheck = @{ At = [DateTime]::UtcNow; Ok = (Test-MonitorSetupCurrent) }
+    }
+    $script:setupCheck.Ok
+}
+
+function Update-HostRequest {
+    if (-not $script:hostWants -or -not $win.IsVisible) { return }
+    [void][IO.Directory]::CreateDirectory($script:MonitorData)
+    [IO.File]::WriteAllText((Join-Path $script:MonitorData 'request.txt'), "pid=$PID`nwants=$($script:hostWants -join ',')")
+    if ((Read-MonitorHostValues) -or ([DateTime]::UtcNow - $script:hostStartAt).TotalSeconds -lt 20 -or -not (Test-SetupReady)) { return }
+    $script:hostStartAt = [DateTime]::UtcNow
+    try {
+        $svc = New-Object -ComObject Schedule.Service
+        $svc.Connect()
+        [void]$svc.GetFolder('\').GetTask($script:MonitorSensorsTask).Run($null)
+    } catch { Write-Error2 'lanzar la tarea de sensores' $_ }
+}
+
+# --- Relojes ---
+
+$dataTimer = New-Object Windows.Threading.DispatcherTimer
+$dataTimer.Interval = [TimeSpan]::FromSeconds(1)
+$script:requestAt = [DateTime]::MinValue
+$dataTimer.Add_Tick({
+    try { Update-Values } catch { Write-Error2 'lecturas' $_ }
+    if (([DateTime]::UtcNow - $script:requestAt).TotalSeconds -ge 2) {
+        $script:requestAt = [DateTime]::UtcNow
+        try { Update-HostRequest } catch { Write-Error2 'petición a la tarea de sensores' $_ }
+    }
+})
+
+$fastTimer = New-Object Windows.Threading.DispatcherTimer
+$fastTimer.Interval = [TimeSpan]::FromMilliseconds(400)
+$script:tick = 0
+$fastTimer.Add_Tick({
+    try {
+        Sync-Config
+        $script:tick++
+        if ($script:bannerUntil -and (Get-Date) -ge $script:bannerUntil) { $script:bannerUntil = $null; $banner.Visibility = 'Collapsed' }
+        if ($win.IsVisible -and $script:tick % 3 -eq 0 -and $script:hwnd -and -not $script:dragging) {
+            [PcToolkit.Monitor.Overlay]::BringToTop($script:hwnd)
+            # Si cambian las pantallas (se conecta o desconecta una), se recoloca
+            $screens = "$([Windows.SystemParameters]::VirtualScreenWidth)x$([Windows.SystemParameters]::VirtualScreenHeight)|$([Windows.SystemParameters]::WorkArea)"
+            if ($screens -ne $script:screenSig) { if ($script:screenSig) { Set-OverlayPosition }; $script:screenSig = $screens }
+        }
+    } catch { Write-Error2 'reloj' $_ }
+})
+
+[void]$sensors.Read($script:wants)   # la primera lectura prepara NVML y los contadores (tarda un poco)
+Sync-Config
+$fastTimer.Start()
+Write-MonitorLog "Monitor en marcha (perfil $($script:cfg.Active), GPU NVIDIA: $($sensors.HasNvidia))"
+$app.Run()

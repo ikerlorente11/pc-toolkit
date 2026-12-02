@@ -403,6 +403,7 @@ function Update-Page {
         'tool:*'   { Show-ToolPage ($script:page.Substring(5)) }
         'log:*'    { Show-LogPage ($script:page.Substring(4)) }
         'order'    { Show-OrderPage }
+        'startup'  { Show-StartupPage }
     }
 }
 
@@ -973,6 +974,8 @@ function Show-OrderPage {
     Set-Page $panel 'Orden de las herramientas' $true
 }
 
+. (Join-Path $PSScriptRoot 'startup.ps1')   # Show-StartupPage (Ajustes › Aplicaciones de arranque)
+
 function Show-SettingsPage {
     $first = $script:page -ne 'settings'
     $script:page = 'settings'
@@ -980,6 +983,20 @@ function Show-SettingsPage {
     $panel = New-Ui '<StackPanel/>'
     [void]$panel.Children.Add((New-SectionHeader 'General'))
     [void]$panel.Children.Add((New-ToggleRow 'Iniciar con Windows' 'Inicia PC Toolkit en la bandeja del sistema al iniciar sesión.' (Test-ManagerAutostart) { param($a, $on) Set-ManagerAutostart $on } $null))
+    $startupRow = New-Ui @'
+<Button Style="{StaticResource CardButton}" AutomationProperties.Name="Aplicaciones de arranque">
+  <Grid>
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+    <StackPanel VerticalAlignment="Center">
+      <TextBlock Style="{StaticResource Body}" Text="Aplicaciones de arranque"/>
+      <TextBlock Style="{StaticResource Caption}" Text="Qué herramientas y apps se abren solas al iniciar sesión."/>
+    </StackPanel>
+    <TextBlock Grid.Column="1" Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="12" Foreground="{StaticResource SubBrush}"/>
+  </Grid>
+</Button>
+'@
+    $startupRow.Add_Click({ Show-StartupPage })
+    [void]$panel.Children.Add($startupRow)
 
     [void]$panel.Children.Add((New-SectionHeader 'Portada'))
     $orderRow = New-Ui @'
@@ -1478,7 +1495,7 @@ function New-ToolkitUpdateCard {
 
 $ui.BackButton.Add_Click({
     if ($script:page -like 'log:*') { Show-ToolPage ($script:page.Substring(4)) }
-    elseif ($script:page -eq 'order') { Show-SettingsPage }
+    elseif ($script:page -in 'order', 'startup') { Show-SettingsPage }
     else { Show-Home -Quick }
 })
 $ui.ViewButton.Add_Click({ Switch-HomeView })

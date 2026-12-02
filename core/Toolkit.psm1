@@ -285,6 +285,7 @@ function Get-ToolLog($Tool) {
 function Install-Tool($Tool, [switch]$Disabled) {
     Stop-ToolProcess $Tool
     & (Join-Path $Tool.Dir 'install.ps1')
+    Sync-ToolStartup $Tool   # install.ps1 vuelve a registrar la tarea con su disparador de siempre
     if ($Disabled) { Disable-Tool $Tool } else { Start-ScheduledTask -TaskName $Tool.task }
 }
 
@@ -294,6 +295,7 @@ function Enable-Tool($Tool) {
     $task = Get-ToolTask $Tool
     if (-not $task) { throw "No se encuentra la tarea programada $($Tool.task)." }
     $task.Enabled = $true
+    Sync-ToolStartup $Tool
     [void]$task.Run($null)
 }
 
@@ -302,6 +304,7 @@ function Disable-Tool($Tool) {
     if (-not $task) { throw "No se encuentra la tarea programada $($Tool.task)." }
     $task.Enabled = $false
     Stop-ToolProcess $Tool
+    Sync-ToolStartup $Tool
     $hook = Join-Path $Tool.Dir 'disable.ps1'
     if (Test-Path $hook) { & $hook }
 }
@@ -314,8 +317,117 @@ function Uninstall-Tool($Tool) {
         if (Test-Path $hook) { & $hook }
         $script:taskFolder.DeleteTask($Tool.task, 0)
     }
+    Sync-ToolStartup $Tool   # sin tarea: fuera su valor de Run, si lo tenia
     $data = Join-Path $Root "data\$($Tool.id)"
     if (Test-Path $data) { Remove-Item $data -Recurse -Force }
+}
+
+# --- Arranque con Windows (Ajustes > Aplicaciones de arranque del gestor) ---
+# "startup" en tool.json:
+#   "task"   su tarea arranca al iniciar sesion (disparador AtLogOn). Se puede quitar sin desactivar la
+#            herramienta: entonces no arranca sola, pero sigue funcionando si se lanza a mano.
+#   { "exe": "%LOCALAPPDATA%\\...\\app.exe", "args": "..." }   abre esa app al iniciar sesion (valor
+#            PcToolkit-<id> en Run), solo mientras la herramienta este activa.
+# "startupDetail": texto bajo su interruptor. Lo elegido se guarda en data\startup.json (id -> true/false) y se
+# vuelve a aplicar al instalar, actualizar, activar y desactivar. Sin elegir nada: las tareas arrancan y las apps no.
+
+$StartupFile     = Join-Path $Root 'data\startup.json'
+$ApprovedRunKey  = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run'
+$LogonTrigger    = 9   # TASK_TRIGGER_LOGON
+
+function Get-StartupPrefs {
+    $h = @{}
+    if ([IO.File]::Exists($StartupFile)) {
+        try { (Get-Content $StartupFile -Raw -Encoding UTF8 | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $h[$_.Name] = [bool]$_.Value } } catch {}
+    }
+    $h
+}
+
+function Save-StartupPref([string]$Id, [bool]$On) {
+    $h = Get-StartupPrefs
+    $h[$Id] = $On
+    New-Item -ItemType Directory -Force -Path (Split-Path $StartupFile) | Out-Null
+    [pscustomobject]$h | ConvertTo-Json | Set-Content $StartupFile -Encoding UTF8
+}
+
+# 'task', 'app' o $null (no tiene nada que arrancar)
+function Get-ToolStartupKind($Tool) {
+    if ($Tool.startup -is [string]) { if ($Tool.startup -eq 'task') { 'task' } }
+    elseif ($Tool.startup.exe) { 'app' }
+}
+
+function Get-ToolStartupExe($Tool) { [Environment]::ExpandEnvironmentVariables([string]$Tool.startup.exe) }
+
+function Test-ToolStartupPref($Tool) {
+    $h = Get-StartupPrefs
+    if ($h.ContainsKey($Tool.id)) { $h[$Tool.id] } else { (Get-ToolStartupKind $Tool) -eq 'task' }
+}
+
+# Si de verdad arranca: el disparador de inicio de sesion en su tarea o su valor en Run (aprobado)
+function Test-ToolStartup($Tool) {
+    switch (Get-ToolStartupKind $Tool) {
+        'task' {
+            $task = Get-ToolTask $Tool
+            if (-not $task) { return $false }
+            foreach ($t in $task.Definition.Triggers) { if ($t.Type -eq $LogonTrigger) { return $true } }
+            $false
+        }
+        'app'   { Test-RunEntry "PcToolkit-$($Tool.id)" }
+        default { $false }
+    }
+}
+
+# Un valor de HKCU\...\Run existe y no esta deshabilitado (en el Administrador de tareas o en Configuracion)
+function Test-RunEntry([string]$Name) {
+    if ($null -eq (Get-ItemProperty $RunKey -Name $Name -ErrorAction SilentlyContinue)) { return $false }
+    $a = (Get-ItemProperty $ApprovedRunKey -Name $Name -ErrorAction SilentlyContinue).$Name
+    -not ($a -and ($a[0] -band 1))   # primer byte impar = deshabilitado
+}
+
+function Set-RunEntry([string]$Name, [string]$Command) {
+    if ($Command) {
+        Set-ItemProperty $RunKey -Name $Name -Value $Command
+        Remove-ItemProperty $ApprovedRunKey -Name $Name -ErrorAction SilentlyContinue   # sin marca = habilitado
+    } else {
+        Remove-ItemProperty $RunKey -Name $Name -ErrorAction SilentlyContinue
+        Remove-ItemProperty $ApprovedRunKey -Name $Name -ErrorAction SilentlyContinue
+    }
+}
+
+# Pone o quita el arranque segun lo elegido
+function Sync-ToolStartup($Tool) {
+    $kind = Get-ToolStartupKind $Tool
+    if (-not $kind) { return }
+    $want = Test-ToolStartupPref $Tool
+    $task = Get-ToolTask $Tool
+    if ($kind -eq 'app') {
+        $exe = Get-ToolStartupExe $Tool
+        $cmd = if ($want -and $task -and $task.Enabled -and [IO.File]::Exists($exe)) { ("`"$exe`" $($Tool.startup.args)").Trim() }
+        Set-RunEntry "PcToolkit-$($Tool.id)" $cmd
+        return
+    }
+    if (-not $task) { return }
+    $def = $task.Definition
+    $found = $false; $changed = $false
+    for ($i = $def.Triggers.Count; $i -ge 1; $i--) {   # coleccion COM: de 1 a Count
+        if ($def.Triggers.Item($i).Type -ne $LogonTrigger) { continue }
+        $found = $true
+        if (-not $want) { $def.Triggers.Remove($i); $changed = $true }
+    }
+    if ($want -and -not $found) {
+        $t = $def.Triggers.Create($LogonTrigger)
+        $t.UserId = Get-CurrentUserId
+        $changed = $true
+    }
+    if ($changed) {
+        $user = if ($def.Principal.UserId) { $def.Principal.UserId } else { Get-CurrentUserId }
+        [void](Get-TaskFolder).RegisterTaskDefinition($task.Name, $def, 6, $user, $null, $def.Principal.LogonType)   # 6: crear o actualizar
+    }
+}
+
+function Set-ToolStartup($Tool, [bool]$On) {
+    Save-StartupPref $Tool.id $On
+    Sync-ToolStartup $Tool
 }
 
 # --- Gestor (icono en la bandeja) ---
@@ -328,11 +440,10 @@ function Get-ManagerArguments {
 
 function Get-StartMenuShortcut { Join-Path ([Environment]::GetFolderPath('Programs')) 'PC Toolkit.lnk' }
 
-function Test-ManagerAutostart { [bool](Get-ItemProperty $RunKey -Name PcToolkit -ErrorAction SilentlyContinue) }
+function Test-ManagerAutostart { Test-RunEntry 'PcToolkit' }
 
 function Set-ManagerAutostart([bool]$Enabled) {
-    if ($Enabled) { Set-ItemProperty $RunKey -Name PcToolkit -Value "wscript.exe $(Get-ManagerArguments)" }
-    else          { Remove-ItemProperty $RunKey -Name PcToolkit -ErrorAction SilentlyContinue }
+    Set-RunEntry 'PcToolkit' $(if ($Enabled) { "wscript.exe $(Get-ManagerArguments)" })
 }
 
 function Register-Manager([bool]$Autostart = $true) {
