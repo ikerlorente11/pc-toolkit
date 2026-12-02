@@ -186,14 +186,16 @@ function Build-Overlay {
         $t.Foreground = $Dim; $t.FontSize = $fs
         [void]$rows.Children.Add($t)
     }
-    # Una línea por grupo: una tabla, para que cada columna (el 1.er dato de cada grupo, el 2.º...) empiece a la
-    # misma altura en todas las filas. Todo en una fila: grupo tras grupo.
+    # Una línea por grupo: una tabla en la que cada dato ocupa dos columnas (número con su prefijo, alineado a la
+    # derecha, y unidad, a la izquierda), así el 1.er dato de cada grupo, el 2.º... cuadran en todas las filas. El
+    # relleno para que el número no baile va delante del prefijo, que queda pegado al número. Todo en una fila:
+    # grupo tras grupo, cada dato en un solo texto.
     $vertical = $p.Layout -ne 'horizontal'
     if ($vertical) {
         $table = New-Object Windows.Controls.Grid
-        $cols = 1
-        foreach ($gk in $groups) { $cols = [Math]::Max($cols, 1 + @($p.Metrics | Where-Object { $script:MonitorMetrics[$_].Group -eq $gk }).Count) }
-        for ($c = 0; $c -lt $cols; $c++) {
+        $slots = 0
+        foreach ($gk in $groups) { $slots = [Math]::Max($slots, @($p.Metrics | Where-Object { $script:MonitorMetrics[$_].Group -eq $gk }).Count) }
+        for ($c = 0; $c -lt 1 + 2 * $slots; $c++) {
             $cd = New-Object Windows.Controls.ColumnDefinition; $cd.Width = [Windows.GridLength]::Auto
             [void]$table.ColumnDefinitions.Add($cd)
         }
@@ -217,7 +219,10 @@ function Build-Overlay {
         $label.FontWeight = 'Bold'
         $label.FontSize = $fs * 0.82
         $label.VerticalAlignment = 'Center'
-        if ($vertical) { $label.Margin = '0,1,6,1'; [Windows.Controls.Grid]::SetRow($label, $gi); [Windows.Controls.Grid]::SetColumn($label, $col) }
+        if ($vertical) {
+            $label.Margin = '0,1,4,1'; $label.VerticalAlignment = 'Bottom'
+            [Windows.Controls.Grid]::SetRow($label, $gi); [Windows.Controls.Grid]::SetColumn($label, $col)
+        }
         $col++
         $tip = New-Tip $g.Name $g.Help
         $script:tips["group:$($groups[$gi])"] = $tip
@@ -226,10 +231,44 @@ function Build-Overlay {
         foreach ($id in $script:MonitorMetrics.Keys) {
             $d = $script:MonitorMetrics[$id]
             if ($d.Group -ne $groups[$gi] -or $p.Metrics -notcontains $id) { continue }
+            $tip = New-Tip "$($g.Name): $($d.Name)" $d.Help
+            $script:tips[$id] = $tip
+            if ($vertical) {
+                # Una zona invisible bajo las dos columnas lleva el aviso del ratón
+                $hit = New-Object Windows.Controls.Border
+                $hit.Background = [Windows.Media.Brushes]::Transparent
+                $hit.Margin = '10,0,0,0'
+                [Windows.Controls.Grid]::SetRow($hit, $gi); [Windows.Controls.Grid]::SetColumn($hit, $col); [Windows.Controls.Grid]::SetColumnSpan($hit, 2)
+                Set-TipOn $hit $tip $id
+                [void]$table.Children.Add($hit)
+                $parts = foreach ($k in 0..1) {
+                    $t = New-Object Windows.Controls.TextBlock
+                    $t.IsHitTestVisible = $false
+                    $t.VerticalAlignment = 'Bottom'
+                    $t.Margin = '0,1,0,1'
+                    [Windows.Controls.Grid]::SetRow($t, $gi); [Windows.Controls.Grid]::SetColumn($t, $col + $k)
+                    [void]$table.Children.Add($t)
+                    $t
+                }
+                $col += 2
+                $numTb, $unit = $parts
+                $numTb.FontSize = $fs; $numTb.HorizontalAlignment = 'Right'; $numTb.Margin = '10,1,0,1'
+                [Windows.Documents.Typography]::SetNumeralAlignment($numTb, 'Tabular')
+                $pad = New-Object Windows.Documents.Run
+                $pre = New-Object Windows.Documents.Run
+                $pre.FontSize = $fs * 0.78; $pre.Foreground = $Dim
+                $num = New-Object Windows.Documents.Run
+                $num.FontWeight = 'SemiBold'; $num.Foreground = $White
+                $numTb.Inlines.Add($pad); $numTb.Inlines.Add($pre); $numTb.Inlines.Add($num)
+                $unit.FontSize = $fs * 0.78; $unit.Foreground = $Dim
+                if ($d.Prefix) { $pre.Text = "$($d.Prefix) " }
+                if ($d.Unit) { $unit.Text = " $($d.Unit)" }
+                $pad.Text = $Figure * $d.Digits
+                $script:cells[$id] = @{ Num = $num; Unit = $unit; Pre = $pre; Pad = $pad; Def = $d }
+                continue
+            }
             $tb = New-Object Windows.Controls.TextBlock
-            $tb.Margin = if ($vertical) { '8,1,4,1' } else { '8,0,0,0' }
-            if ($vertical) { [Windows.Controls.Grid]::SetRow($tb, $gi); [Windows.Controls.Grid]::SetColumn($tb, $col) }
-            $col++
+            $tb.Margin = '8,0,0,0'
             $tb.FontSize = $fs
             $tb.VerticalAlignment = 'Center'
             [Windows.Documents.Typography]::SetNumeralAlignment($tb, 'Tabular')
@@ -243,8 +282,6 @@ function Build-Overlay {
             if ($d.Unit) { $unit.Text = " $($d.Unit)" }
             $tb.Inlines.Add($pre); $tb.Inlines.Add($num); $tb.Inlines.Add($unit)
             $num.Text = $Figure * $d.Digits
-            $tip = New-Tip "$($g.Name): $($d.Name)" $d.Help
-            $script:tips[$id] = $tip
             Set-TipOn $tb $tip $id
             [void]$line.Children.Add($tb)
             $script:cells[$id] = @{ Num = $num; Unit = $unit; Pre = $pre; Def = $d }
@@ -296,6 +333,13 @@ function Get-HostValues {
     if ($h.Count) { $h }
 }
 
+# Número de una celda, rellenado con espacios de cifra hasta su ancho (delante del prefijo si va en tabla)
+function Set-CellNumber($Cell, [string]$Text) {
+    $fill = [Math]::Max(0, $Cell.Def.Digits - $Text.Length)
+    if ($Cell.Pad) { $Cell.Pad.Text = $Figure * $fill; $Cell.Num.Text = $Text }
+    else { $Cell.Num.Text = $Text.PadLeft($Cell.Def.Digits, [char]0x2007) }
+}
+
 function Update-Values {
     $vals = $sensors.Read($script:wants)
     $script:lastRaw = $vals
@@ -303,7 +347,7 @@ function Update-Values {
     $script:fpsApp = if ($hostVals) { $hostVals['fps.app'] }
     foreach ($id in @($script:cells.Keys)) {
         $c = $script:cells[$id]; $d = $c.Def
-        if ($id -eq 'time') { $c.Num.Text = (Get-Date).ToString('HH:mm'); continue }
+        if ($id -eq 'time') { Set-CellNumber $c (Get-Date).ToString('HH:mm'); continue }
         $v = [double]::NaN
         if ($vals.ContainsKey($id)) { $v = $vals[$id] }
         # De la tarea elevada: lo suyo, la frecuencia real de la CPU y la temperatura de las GPU que no son NVIDIA
@@ -318,12 +362,12 @@ function Update-Values {
             else { if ($v -gt $st.Max) { $st.Max = $v }; if ($v -lt $st.Min) { $st.Min = $v } }
         }
         if ([double]::IsNaN($v)) {
-            $c.Num.Text = '–'.PadLeft($d.Digits, [char]0x2007)
+            Set-CellNumber $c '–'
             $c.Num.Foreground = $Na
             continue
         }
         $f = Format-Value $id $v $vals
-        $c.Num.Text = $f[0].PadLeft($d.Digits, [char]0x2007)
+        Set-CellNumber $c $f[0]
         if ($f[1] -ne $d.Unit -or $c.Unit.Text) { $c.Unit.Text = if ($f[1]) { " $($f[1])" } else { '' } }
         $level = Get-Level $d $v
         if ($id -eq 'bat.level') {
