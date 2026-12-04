@@ -1,8 +1,10 @@
 /** The karaoke's heavy work as the Rust side does it (src-tauri/src/karaoke.rs): the karaoke pack, downloaded apart the
  *  first time, separates each song of the queue and measures its melody; what it leaves is served by `media` (k/…). */
 import { invoke } from '@tauri-apps/api/core'
-import { listen } from '@tauri-apps/api/event'
-import type { CancionKaraoke, KaraokeBackend, KaraokeStatus, MetaCancion, Pedido, Trabajo } from 'reproductor-player'
+import { emit, listen } from '@tauri-apps/api/event'
+import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
+import { PhysicalPosition, availableMonitors, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
+import type { CanalEscenario, CancionKaraoke, KaraokeBackend, KaraokeStatus, Mensaje, MetaCancion, PantallasKaraoke, Pedido, Trabajo } from 'reproductor-player'
 import { mediaUrl } from './device'
 
 function escuchar<T>(evento: string, fn: (p: T) => void): () => void {
@@ -28,5 +30,52 @@ export function desktopKaraoke(): KaraokeBackend {
     },
     setLimite: (bytes: number | null) => invoke('karaoke_cache_limite', { bytes }),
     vaciar: () => invoke('karaoke_cache_vaciar')
+  }
+}
+
+// ---- the stage: on the TV (a window of its own on the other screen) or over the app's window ----
+
+/** The stage's window: its label, and the hash the page opens with to be the stage instead of the app. */
+export const ESCENARIO = 'escenario'
+export const esEscenario = () => location.hash === `#${ESCENARIO}`
+
+/** Messages between the table's window and the stage's, as Tauri events (every window of the app hears them). */
+function canal(): CanalEscenario {
+  return {
+    enviar: (m: Mensaje) => { emit('karaoke-escenario', m).catch(() => {}) },
+    escuchar: (fn) => escuchar<Mensaje>('karaoke-escenario', fn)
+  }
+}
+
+/** How this app shows the stage: another screen gets a window of its own, at full screen; with one, the window itself. */
+export function desktopPantallas(): PantallasKaraoke {
+  return {
+    canal: canal(),
+    async abrirFuera() {
+      const yo = getCurrentWindow()
+      const [aqui, todas] = await Promise.all([currentMonitor(), availableMonitors()])
+      // the TV: the biggest screen that is not this window's
+      const otras = todas.filter((m) => !aqui || m.name !== aqui.name)
+      if (!otras.length) return false
+      const tele = otras.sort((a, b) => b.size.width * b.size.height - a.size.width * a.size.height)[0]
+      const ya = await WebviewWindow.getByLabel(ESCENARIO)
+      if (ya) { await ya.setFocus(); return true }
+      const w = new WebviewWindow(ESCENARIO, {
+        url: `/#${ESCENARIO}`, title: 'Karaoke · El Reproductor', visible: false, decorations: false, focus: true,
+        x: tele.position.x / tele.scaleFactor, y: tele.position.y / tele.scaleFactor, width: 1280, height: 720
+      })
+      await new Promise<void>((ok, mal) => {
+        w.once('tauri://created', () => ok())
+        w.once('tauri://error', (e) => mal(new Error(String(e.payload))))
+      })
+      await w.setPosition(new PhysicalPosition(tele.position.x, tele.position.y))
+      await w.setFullscreen(true)
+      await w.show()
+      // the table stays where it was, in front on its screen
+      yo.setFocus().catch(() => {})
+      return true
+    },
+    pantallaCompleta: (on) => getCurrentWindow().setFullscreen(on),
+    async cerrarse() { if (esEscenario()) await getCurrentWindow().destroy() }
   }
 }
