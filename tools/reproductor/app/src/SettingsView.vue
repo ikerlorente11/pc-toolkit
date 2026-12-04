@@ -103,6 +103,10 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.7.2</h3>
+        <ul class="rd-news">
+          <li>«Tu banda sonora»: la última cifra de los números grandes (el 9 de «139 minutos») ya no sale cortada por la derecha.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.7.1</h3>
         <ul class="rd-news">
           <li>«Tu banda sonora»: los números grandes ya no salen cortados por abajo en pantalla grande.</li>
