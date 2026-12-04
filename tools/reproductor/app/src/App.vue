@@ -28,6 +28,7 @@ import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { addRoot, desktopDevice, mediaUrl, openFile } from './lib/device'
 import { desktopEngine } from './lib/engine'
 import { startMedia } from './lib/media'
+import { desktopSystem } from './lib/system'
 import { desktopMini } from './lib/mini'
 import { desktopOffline } from './lib/offline'
 import { connect, disconnect, resume, savedConnection, type Connection, type Server } from './lib/server'
@@ -179,6 +180,7 @@ const dropping = ref(false)
 let unlisten: (() => void)[] = []
 onMounted(async () => {
   startMedia()
+  desktopSystem()
   window.addEventListener('popstate', onPop)
   document.addEventListener('click', onLink, true)
   version.value = await getVersion().catch(() => '')

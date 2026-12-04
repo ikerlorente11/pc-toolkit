@@ -103,6 +103,14 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.7.0</h3>
+        <ul class="rd-news">
+          <li>«Tu banda sonora»: tu año en música, en historias (tus artistas, canciones, horas, rachas…), con un trozo de cada canción y una imagen para guardar o compartir. En diciembre sale en Inicio; los de otros años, en la barra lateral.</li>
+          <li>Conectada a un servidor, junta lo que escuchas en todos tus dispositivos: este equipo, el móvil y la web.</li>
+          <li>«Guardar imagen…» abre el «Guardar como…» de Windows, en Imágenes. En pantalla grande las tarjetas se reparten en dos mitades, y tiene su propio volumen (también con ↑/↓).</li>
+          <li>Las listas sin carátula muestran una mezcla de las de sus canciones, y puedes ponerles una tuya: haz clic en la carátula de la lista o «⋯ › Poner una carátula».</li>
+          <li>El minirreproductor mediano se mueve arrastrando desde cualquier parte, también con la letra abierta.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.6.3</h3>
         <ul class="rd-news">
           <li>Conectada a un servidor, abre al momento con tus listas como las dejaste (también sin conexión, con lo guardado en este equipo) y luego se pone al día; las listas largas se abren al instante.</li>

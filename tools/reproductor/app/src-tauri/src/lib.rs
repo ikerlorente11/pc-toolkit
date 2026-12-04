@@ -66,6 +66,28 @@ fn device_name() -> String {
     std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_default()
 }
 
+/// Keeps a picture the page made (the year's summary: «Guardar imagen…») where the user chooses, with the system's
+/// «Guardar como…» (in Pictures, named as the page says: the `name` header); its bytes are the request's body.
+/// Ok(false): the user cancelled.
+#[tauri::command]
+async fn save_picture<R: Runtime>(app: AppHandle<R>, request: tauri::ipc::Request<'_>) -> Result<bool, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else {
+        return Err("No llegó la imagen".into());
+    };
+    let name = request.headers().get("name").and_then(|v| v.to_str().ok()).filter(|n| !n.is_empty()).unwrap_or("imagen.png");
+    let mut dialog = app.dialog().file().set_title("Guardar imagen").set_file_name(name).add_filter("Imagen PNG", &["png"]);
+    if let Ok(dir) = app.path().picture_dir() {
+        dialog = dialog.set_directory(dir);
+    }
+    let Some(path) = dialog.blocking_save_file() else {
+        return Ok(false);
+    };
+    let path = path.into_path().map_err(|e| e.to_string())?;
+    std::fs::write(&path, bytes).map_err(|e| format!("No se pudo guardar: {e}"))?;
+    Ok(true)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -100,7 +122,7 @@ pub fn run() {
         .manage(Launch(std::sync::Mutex::new(file_argument(std::env::args()))))
         .register_asynchronous_uri_scheme_protocol("media", library::serve)
         .invoke_handler(tauri::generate_handler![
-            secret_get, secret_set, secret_delete, launch_path, device_name,
+            secret_get, secret_set, secret_delete, launch_path, device_name, save_picture,
             library::library_get, library::library_scan, library::library_add_root, library::library_remove_root,
             library::library_open_file, library::library_reveal,
             engine::motor_status, engine::motor_latest, engine::motor_install, engine::motor_update_ytdlp, engine::motor_set_music_dir,
