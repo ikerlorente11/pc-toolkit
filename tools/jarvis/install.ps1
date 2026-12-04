@@ -107,13 +107,21 @@ if (-not (Get-OllamaExe)) {
     Update-PathFromRegistry
     if (-not (Get-OllamaExe)) { throw 'No se ha podido instalar Ollama. Instálalo desde ollama.com y vuelve a instalar Jarvis.' }
 }
-if (Start-Ollama) {
-    if (-not (Get-OllamaModels)) {
-        Write-Log 'Descargando el modelo qwen3:8b (unos 5 GB)...'
-        Invoke-Native (Get-OllamaExe) @('pull', 'qwen3:8b') 'Descargar el modelo qwen3:8b'
+# Si ya hay algún modelo descargado (se mira en disco) no se abre Ollama: así las actualizaciones de
+# PC Toolkit no lo dejan abierto. Si hay que descargar uno, se abre y, si estaba cerrado, se vuelve a cerrar.
+$modelsDir = if ($env:OLLAMA_MODELS) { $env:OLLAMA_MODELS } else { Join-Path $env:USERPROFILE '.ollama\models' }
+$hasModels = @(Get-ChildItem (Join-Path $modelsDir 'manifests') -Recurse -File -ErrorAction SilentlyContinue).Count -gt 0
+if (-not $hasModels) {
+    $wasRunning = Test-OllamaRunning
+    if (Start-Ollama) {
+        if (-not (Get-OllamaModels)) {
+            Write-Log 'Descargando el modelo qwen3:8b (unos 5 GB)...'
+            Invoke-Native (Get-OllamaExe) @('pull', 'qwen3:8b') 'Descargar el modelo qwen3:8b'
+        }
+        if (-not $wasRunning) { Get-Process 'ollama app', 'ollama' -ErrorAction SilentlyContinue | Stop-Process -Force }
+    } else {
+        Write-Log 'Ollama no arranca: el modelo se elegirá cuando esté en marcha'
     }
-} else {
-    Write-Log 'Ollama no arranca: el modelo se elegirá cuando esté en marcha'
 }
 
 # 4. Configuración de OpenJarvis y modelo de Whisper (para que la primera pregunta no tarde)

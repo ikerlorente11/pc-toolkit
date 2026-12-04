@@ -265,11 +265,14 @@ function Show-StartupPage {
     foreach ($t in ($tools | Sort-Object name)) {
         if (-not (Get-ToolStartupKind $t) -or $states[$t.id] -eq 'NotInstalled') { continue }
         $enabled = $states[$t.id] -eq 'Enabled'
-        $detail = if (-not $enabled) { 'Desactivada: actívala en la portada para que pueda arrancar.' }
+        $isTask = (Get-ToolStartupKind $t) -eq 'task'
+        $detail = if (-not $enabled -and $isTask) { 'Desactivada: aunque esto siga encendido, no arranca hasta que la actives.' }
+                  elseif (-not $enabled) { 'Desactivada: actívala en la portada para que pueda arrancar.' }
                   elseif ((Get-ToolStartupKind $t) -eq 'app' -and -not [IO.File]::Exists((Get-ToolStartupExe $t))) { 'La app no está instalada en su carpeta de siempre.' }
                   else { $t.startupDetail }
-        $on = if ($enabled -or (Get-ToolStartupKind $t) -eq 'task') { Test-ToolStartup $t } else { Test-ToolStartupPref $t }
-        [void]$panel.Children.Add((New-StartupRow (ConvertTo-Glyph $t.icon) $t.name $detail $on $enabled {
+        $on = if ($enabled -or $isTask) { Test-ToolStartup $t } else { Test-ToolStartupPref $t }
+        # El arranque de una tarea se puede quitar o poner con la herramienta desactivada (es su disparador)
+        [void]$panel.Children.Add((New-StartupRow (ConvertTo-Glyph $t.icon) $t.name $detail $on ($enabled -or $isTask) {
             param($tool, $on) Set-ToolStartup $tool $on } $t))
         $listed++
     }

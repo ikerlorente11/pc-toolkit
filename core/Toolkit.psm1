@@ -1,4 +1,4 @@
-# Toolkit.psm1 - Funciones comunes de PC Toolkit (instalador global, gestor y herramientas)
+﻿# Toolkit.psm1 - Funciones comunes de PC Toolkit (instalador global, gestor y herramientas)
 #
 # Cada herramienta vive en tools\<id>\ con:
 #   tool.json      manifiesto (id, name, description, task, process opcional, log opcional, installNote
@@ -437,7 +437,11 @@ function Sync-ToolStartup($Tool) {
         $changed = $true
     }
     if ($changed) {
-        $user = if ($def.Principal.UserId) { $def.Principal.UserId } else { Get-CurrentUserId }
+        # El usuario de la tarea llega sin dominio ("iker"). Si el equipo se llama igual que el usuario, Windows lo
+        # toma por la cuenta del equipo y RegisterTaskDefinition falla ("(13,8):UserId:"): va con EQUIPO\usuario
+        $user = $def.Principal.UserId
+        $me = Get-CurrentUserId
+        if (-not $user -or $user -eq ($me -split '\\')[-1] -or $user -match '^S-1-') { $user = $me }
         [void](Get-TaskFolder).RegisterTaskDefinition($task.Name, $def, 6, $user, $null, $def.Principal.LogonType)   # 6: crear o actualizar
     }
 }
