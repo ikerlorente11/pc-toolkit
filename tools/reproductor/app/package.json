@@ -1,6 +1,6 @@
 {
   "name": "reproductor-desktop",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "private": true,
   "description": "El Reproductor para Windows: tu música, la de este equipo y la de tu nube (app de escritorio de PC Toolkit, Tauri 2)",
   "license": "PolyForm-Noncommercial-1.0.0",
@@ -17,7 +17,7 @@
     "@tauri-apps/plugin-http": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.2.6",
     "@tauri-apps/plugin-store": "^2.2.0",
-    "reproductor-player": "github:ikerlorente11/reproductor#1a4ffa32140798d067049e148ea40846866fe6a3&path:player",
+    "reproductor-player": "github:ikerlorente11/reproductor#38088e9450cb23e91322dd884e2c4c84d983f6f9&path:player",
     "vue": "^3.5.13"
   },
   "devDependencies": {

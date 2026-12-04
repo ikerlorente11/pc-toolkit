@@ -103,6 +103,11 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.7.1</h3>
+        <ul class="rd-news">
+          <li>«Tu banda sonora»: los números grandes ya no salen cortados por abajo en pantalla grande.</li>
+          <li>Lo que escuchas llega siempre a tu servidor: una entrada rara ya no puede atascar el envío, y lo de antes se vuelve a mandar una vez por si algo se quedó por el camino.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.7.0</h3>
         <ul class="rd-news">
           <li>«Tu banda sonora»: tu año en música, en historias (tus artistas, canciones, horas, rachas…), con un trozo de cada canción y una imagen para guardar o compartir. En diciembre sale en Inicio; los de otros años, en la barra lateral.</li>
