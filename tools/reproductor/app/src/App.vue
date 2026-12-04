@@ -3,7 +3,7 @@
                     :engine="server ? null : engine" :offline="offline" :view="view" :navigate="navigate" music-root="Música"
                     :cloud-name="server ? server.connection.name || 'tu nube' : 'Windows'" :me="server ? me : undefined"
                     :where="server ? 'tu nube' : local ? 'este equipo' : undefined" :device-also="server || local ? engine.state.status?.music_dir : undefined"
-                    :open-fetch="openFetch" :mini="mini" :mini-window="miniWindow">
+                    :open-fetch="openFetch" :mini="mini" :mini-window="miniWindow" :karaoke="karaoke">
     <template #settings>
       <SettingsView :device="device" :engine="engine" :karaoke="karaoke" :libraries="remotes" :version="version" :server="server?.connection || null" :server-error="serverError" :saved="savedServer"
                     :connect="connectServer" :disconnect="disconnectServer" />
