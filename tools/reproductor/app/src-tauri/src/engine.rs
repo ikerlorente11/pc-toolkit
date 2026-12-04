@@ -77,8 +77,8 @@ struct Progress {
 
 #[derive(Serialize)]
 pub struct Latest {
-    tag: String,
-    url: String,
+    pub(crate) tag: String,
+    pub(crate) url: String,
     size: u64,
 }
 
@@ -157,28 +157,31 @@ pub fn motor_status<R: Runtime>(app: AppHandle<R>, engine: State<'_, Engine>) ->
     }
 }
 
+/// The newest release of the repo whose tag starts with `prefix` (`motor-v`, `karaoke-v`) and carries its Windows zip.
+pub fn latest_release(prefix: &str) -> Result<Option<Latest>, String> {
+    let releases = get_json(RELEASES)?;
+    for r in releases.as_array().into_iter().flatten() {
+        let tag = r["tag_name"].as_str().unwrap_or_default();
+        if !tag.starts_with(prefix) || r["draft"].as_bool() == Some(true) {
+            continue;
+        }
+        if let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with("win-x64.zip"))) {
+            return Ok(Some(Latest { tag: tag.into(), url: a["browser_download_url"].as_str().unwrap_or_default().into(), size: a["size"].as_u64().unwrap_or(0) }));
+        }
+    }
+    Ok(None)
+}
+
 /// The newest engine published (the first release `motor-v*` with its zip).
 #[tauri::command]
 pub async fn motor_latest() -> Result<Latest, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        let releases = get_json(RELEASES)?;
-        for r in releases.as_array().into_iter().flatten() {
-            let tag = r["tag_name"].as_str().unwrap_or_default();
-            if !tag.starts_with("motor-v") || r["draft"].as_bool() == Some(true) {
-                continue;
-            }
-            if let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with("win-x64.zip"))) {
-                return Ok(Latest { tag: tag.into(), url: a["browser_download_url"].as_str().unwrap_or_default().into(), size: a["size"].as_u64().unwrap_or(0) });
-            }
-        }
-        Err("todavía no hay ningún motor de descargas publicado".into())
-    })
-    .await
-    .map_err(|e| e.to_string())?
+    tauri::async_runtime::spawn_blocking(|| latest_release("motor-v")?.ok_or_else(|| "todavía no hay ningún motor de descargas publicado".to_string()))
+        .await
+        .map_err(|e| e.to_string())?
 }
 
 /// Downloads `url` into `file`, telling how far on `event`.
-fn download<R: Runtime>(app: &AppHandle<R>, url: &str, file: &Path, event: &str) -> Result<(), String> {
+pub(crate) fn download<R: Runtime>(app: &AppHandle<R>, url: &str, file: &Path, event: &str) -> Result<(), String> {
     let res = agent().get(url).set("User-Agent", "El-Reproductor").call().map_err(|e| format!("no se pudo descargar ({e})"))?;
     let total: u64 = res.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
     let mut body = res.into_reader();
@@ -201,7 +204,7 @@ fn download<R: Runtime>(app: &AppHandle<R>, url: &str, file: &Path, event: &str)
     Ok(())
 }
 
-fn unzip(zip: &Path, to: &Path) -> Result<(), String> {
+pub(crate) fn unzip(zip: &Path, to: &Path) -> Result<(), String> {
     let mut archive = zip::ZipArchive::new(fs::File::open(zip).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
     for i in 0..archive.len() {
         let mut entry = archive.by_index(i).map_err(|e| e.to_string())?;

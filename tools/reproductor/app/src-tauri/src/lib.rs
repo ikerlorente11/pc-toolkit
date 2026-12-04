@@ -5,6 +5,7 @@
 
 mod cloud;
 mod engine;
+mod karaoke;
 mod library;
 mod updater;
 mod window;
@@ -103,6 +104,7 @@ pub fn run() {
         .plugin(tauri_plugin_http::init())
         .manage(library::Library::default())
         .manage(engine::Engine::default())
+        .manage(karaoke::Karaoke::default())
         .manage(cloud::Cloud::default())
         .manage(cloud::Offline::default())
         .manage(updater::Updater::default())
@@ -129,7 +131,9 @@ pub fn run() {
             engine::motor_start, engine::motor_stop, engine::motor_open_music_dir, engine::music_list, engine::music_remove,
             cloud::cloud_set, cloud::cloud_list, cloud::cloud_remove, cloud::offline_have, cloud::offline_get, cloud::offline_remove, cloud::offline_cancel,
             updater::update_check, updater::update_install,
-            window::set_background, window::media_state, yt::yt_prepare
+            window::set_background, window::media_state, yt::yt_prepare,
+            karaoke::karaoke_status, karaoke::karaoke_latest, karaoke::karaoke_install, karaoke::karaoke_cola, karaoke::karaoke_estados,
+            karaoke::karaoke_reintentar, karaoke::karaoke_cancion, karaoke::karaoke_cache_limite, karaoke::karaoke_cache_vaciar
         ])
         .build(tauri::generate_context!())
         .expect("error while running El Reproductor")

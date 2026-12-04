@@ -5,7 +5,7 @@
                     :where="server ? 'tu nube' : local ? 'este equipo' : undefined" :device-also="server || local ? engine.state.status?.music_dir : undefined"
                     :open-fetch="openFetch" :mini="mini" :mini-window="miniWindow">
     <template #settings>
-      <SettingsView :device="device" :engine="engine" :libraries="remotes" :version="version" :server="server?.connection || null" :server-error="serverError" :saved="savedServer"
+      <SettingsView :device="device" :engine="engine" :karaoke="karaoke" :libraries="remotes" :version="version" :server="server?.connection || null" :server-error="serverError" :saved="savedServer"
                     :connect="connectServer" :disconnect="disconnectServer" />
     </template>
   </ReproductorShell>
@@ -20,13 +20,14 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
 import {
-  Api, DeviceLibrary, LocalEngine, Offline, RemoteLibraries, ReproductorShell, withRemotes, Soundlift, deviceId, isAudioName, play, queryFromView, viewFromQuery, type Files, type Me, type View
+  Api, DeviceLibrary, KaraokeProcesado, LocalEngine, Offline, RemoteLibraries, ReproductorShell, withRemotes, Soundlift, deviceId, isAudioName, play, queryFromView, viewFromQuery, type Files, type Me, type View
 } from 'reproductor-player'
 import 'reproductor-player/ui.css'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { addRoot, desktopDevice, mediaUrl, openFile } from './lib/device'
 import { desktopEngine } from './lib/engine'
+import { desktopKaraoke } from './lib/karaoke'
 import { startMedia } from './lib/media'
 import { desktopSystem } from './lib/system'
 import { desktopMini } from './lib/mini'
@@ -59,6 +60,8 @@ const miniWindow = desktopMini((on) => { mini.value = on })
 const device = new DeviceLibrary(withRemotes(desktopDevice(), remotes))
 /** soundlift and the El Reproductor service on this PC: the app downloads music by itself (no server does the work) */
 const engine = new LocalEngine(desktopEngine())
+/** the karaoke's heavy work on this PC: each song of its queue separated and measured before it is sung */
+const karaoke = new KaraokeProcesado(desktopKaraoke())
 /** El Reproductor's service and soundlift of the engine, once it runs (then the app shows El Reproductor's pages) */
 const local = shallowRef<{ api: Api; sl: Soundlift } | null>(null)
 async function startLocal() {

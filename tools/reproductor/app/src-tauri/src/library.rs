@@ -526,7 +526,7 @@ pub fn file_response(path: &Path, request: &Request<Vec<u8>>) -> Result<Response
     builder.body(Cow::Owned(body)).map_err(|e| e.to_string())
 }
 
-fn path_of<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<PathBuf> {
+pub(crate) fn path_of<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<PathBuf> {
     let lib = app.state::<Library>();
     if let Some(p) = lib.extra.lock().unwrap().get(id) {
         return Some(p.clone());
@@ -542,7 +542,7 @@ fn cover_file<R: Runtime>(app: &AppHandle<R>, id: &str) -> Option<PathBuf> {
     ["jpg", "png", "webp", "gif", "bmp"].iter().map(|ext| dir.join(format!("{id}.{ext}"))).find(|p| p.is_file())
 }
 
-fn answer<R: Runtime>(request: &Request<Vec<u8>>, app: &AppHandle<R>) -> Response<Cow<'static, [u8]>> {
+pub(crate) fn answer<R: Runtime>(request: &Request<Vec<u8>>, app: &AppHandle<R>) -> Response<Cow<'static, [u8]>> {
     let missing = |why: String| {
         Response::builder()
             .status(404)
@@ -566,6 +566,8 @@ fn answer<R: Runtime>(request: &Request<Vec<u8>>, app: &AppHandle<R>) -> Respons
         Some(("c", id)) => cover_file(app, id),
         // a song of the engine's music folder, by the El Reproductor service's path (/m/Música/Artistas/…)
         Some(("m", rest)) => crate::engine::music_path(app, &percent_decode(rest)).filter(|p| p.is_file()),
+        // what the karaoke made of a song: its instrumental, its voice, its melody (k/<id>/<file>)
+        Some(("k", rest)) => crate::karaoke::fichero(app, rest),
         // the song's synced lyrics, when a .lrc with its name sits next to it
         Some(("l", id)) => path_of(app, id).map(|p| p.with_extension("lrc")).filter(|p| p.is_file()),
         _ => None,

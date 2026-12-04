@@ -58,6 +58,38 @@
         <p v-if="es.error" class="rp-banner rp-banner-error">{{ es.error }}</p>
       </section>
     </template>
+    <template #karaoke>
+      <section class="rd-box">
+        <p class="rp-muted rp-small">Para cantar, cada canción se prepara antes de que le toque: se le quita la voz (queda la instrumental) y se
+          saca su melodía, para puntuarte. Lo hace el paquete karaoke, aquí en este equipo, mientras los demás cantan.</p>
+        <template v-if="ks.status?.installed">
+          <p class="rp-small">Paquete {{ ks.status.installed.replace(/^karaoke-v/, '') }}<span class="rp-muted"> · {{ ritmo }}</span></p>
+          <p class="rp-small">{{ ks.status.cache.canciones }} {{ ks.status.cache.canciones === 1 ? 'canción preparada' : 'canciones preparadas' }}:
+            ocupan {{ fmtBytes(ks.status.cache.bytes) }} de {{ fmtBytes(ks.status.cache.limite) }}<span v-if="ks.status.cache.limite < ks.status.cache.elegido"
+            class="rp-muted"> (el disco anda justo de espacio)</span></p>
+          <div class="rp-chips" role="radiogroup" aria-label="Espacio para las canciones preparadas">
+            <button v-for="l in limites" :key="l" :class="['rp-chip', { on: limiteElegido === l }]" role="radio" :aria-checked="limiteElegido === l"
+                    @click="karaoke.setLimite(l)">{{ fmtBytes(l) }}</button>
+          </div>
+          <p class="rp-muted rp-small">Al llenarse se borran las que hace más tiempo que no se cantan (nunca las de la cola). Tampoco pasa de la décima
+            parte del espacio libre del disco.</p>
+          <div class="rd-actions">
+            <button class="rp-btn" :disabled="!ks.status.cache.canciones" @click="vaciar"><i class="rp-i rp-i-delete" aria-hidden="true"></i> Vaciar</button>
+            <button v-if="karaoke.updatable" class="rp-btn rp-primary" :disabled="ks.installing" @click="karaoke.install()">
+              <span v-if="ks.installing" class="rp-spin"></span> Instalar el paquete {{ ks.latest!.tag.replace(/^karaoke-v/, '') }}</button>
+          </div>
+        </template>
+        <template v-else>
+          <p class="rp-muted rp-small">El paquete karaoke aún no está instalado<template v-if="ks.latest"> (se descargan {{ fmtBytes(ks.latest.size) }})</template>.</p>
+          <div class="rd-actions">
+            <button class="rp-btn rp-primary" :disabled="ks.installing" @click="karaoke.install()">
+              <span v-if="ks.installing" class="rp-spin"></span><i v-else class="rp-i rp-i-download" aria-hidden="true"></i> Instalar</button>
+            <span v-if="ks.installing && ks.progress.total" class="rp-muted rp-small">{{ fmtBytes(ks.progress.done) }} de {{ fmtBytes(ks.progress.total) }}</span>
+          </div>
+        </template>
+        <p v-if="ks.error" class="rp-banner rp-banner-error">{{ ks.error }}</p>
+      </section>
+    </template>
     <template #server>
       <section class="rd-box">
         <template v-if="server">
@@ -194,7 +226,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
-import { EqualizerPanel, LibrariesSettings, PlaybackSettings, SettingsMenu, SoundSettings, playbackSummary, eqSummary, soundSummary, type DeviceLibrary, type LocalEngine, type RemoteLibraries } from 'reproductor-player'
+import { EqualizerPanel, LibrariesSettings, PlaybackSettings, SettingsMenu, SoundSettings, fmtBytes, playbackSummary, eqSummary, soundSummary, type DeviceLibrary, type KaraokeProcesado, type LocalEngine, type RemoteLibraries } from 'reproductor-player'
 import type { Connection } from './lib/server'
 import { background } from './lib/media'
 import { theme, type Theme } from './lib/theme'
@@ -204,6 +236,7 @@ const themes: { value: Theme; label: string }[] = [{ value: 'system', label: 'Si
 const props = defineProps<{
   device: DeviceLibrary
   engine: LocalEngine
+  karaoke: KaraokeProcesado
   libraries: RemoteLibraries
   version: string
   /** the server connected, if any */
@@ -243,6 +276,22 @@ async function updateYtdlp() {
   try { await props.engine.backend.updateYtdlp(true); await props.engine.refresh() } catch (err: any) { es.error = err?.message || String(err) } finally { checking.value = false }
 }
 onMounted(async () => { await props.engine.refresh().catch(() => {}); if (es.status?.installed) props.engine.findLatest() })
+const ks = props.karaoke.state
+onMounted(async () => { await props.karaoke.refresh().catch(() => {}); props.karaoke.findLatest() })
+/** the cache's limits to choose from */
+const limites = [2e9, 5e9, 10e9, 20e9]
+const limiteElegido = computed(() => ks.status?.cache.elegido ?? null)
+/** how fast this computer prepares a song (a song of 4 minutes) */
+const ritmo = computed(() => {
+  const v = ks.status?.velocidad
+  if (!v) return 'aún no ha preparado ninguna canción'
+  const s = Math.round(240 * v)
+  return `prepara una canción de 4 minutos en ${s < 90 ? `${s} s` : `${Math.round(s / 60)} min`}`
+})
+async function vaciar() {
+  if (!window.confirm('¿Borrar todas las canciones preparadas para el karaoke? Las de la cola se vuelven a preparar.')) return
+  await props.karaoke.vaciar()
+}
 const lib = props.device.state
 /** Ajustes' parts, each with a line of how it is now */
 const sections = computed(() => [
@@ -251,6 +300,7 @@ const sections = computed(() => [
   { key: 'eq', title: 'Ecualizador', icon: 'rp-i-equalizer', note: eqSummary.value },
   { key: 'playback', title: 'Reproducción', icon: 'rp-i-play', note: playbackSummary.value },
   { key: 'downloads', title: 'Descargas', icon: 'rp-i-download', note: es.status?.installed ? `Motor ${es.status.installed.replace(/^motor-v/, '')}` : 'Motor sin instalar' },
+  { key: 'karaoke', title: 'Karaoke', icon: 'rp-i-music', note: !ks.status?.installed ? 'Paquete sin instalar' : ks.status.cache.canciones === 1 ? '1 canción preparada' : `${ks.status.cache.canciones} canciones preparadas` },
   { key: 'server', title: 'Servidor', icon: 'rp-i-cloud', note: props.server ? `Conectado a ${props.server.name || props.server.url.replace(/^https?:\/\//, '')}` : 'Sin conectar' },
   { key: 'window', title: 'Ventana', icon: 'rp-i-computer', note: background.value ? 'Sigue sonando al cerrar' : 'Se cierra del todo' },
   { key: 'look', title: 'Apariencia', icon: 'rp-i-palette', note: themes.find((t) => t.value === theme.value)?.label },
