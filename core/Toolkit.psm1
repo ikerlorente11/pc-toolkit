@@ -457,6 +457,76 @@ function Get-ManagerArguments {
 
 function Get-StartMenuShortcut { Join-Path ([Environment]::GetFolderPath('Programs')) 'PC Toolkit.lnk' }
 
+# Identidad del gestor para Windows (AppUserModelID): sin ella, su ventana es la de powershell.exe y la barra de
+# tareas la agrupa con PowerShell y le pone su icono. Con ella, y la misma en el acceso directo del menu Inicio, la
+# barra toma de ese acceso directo el icono y el nombre (PC Toolkit), y anclarla ancla el gestor.
+$ManagerAppId = 'ikerlorente11.PcToolkit'
+$AppIdSource = @"
+using System;
+using System.Runtime.InteropServices;
+namespace PcToolkit.Core {
+    public static class AppId {
+        [DllImport("shell32.dll", CharSet = CharSet.Unicode)] static extern int SetCurrentProcessExplicitAppUserModelID(string id);
+        public static void SetProcess(string id) { Marshal.ThrowExceptionForHR(SetCurrentProcessExplicitAppUserModelID(id)); }
+
+        [ComImport, Guid("00021401-0000-0000-C000-000000000046")] class ShellLink {}
+        [ComImport, Guid("0000010b-0000-0000-C000-000000000046"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPersistFile {
+            void GetClassID(out Guid id);
+            [PreserveSig] int IsDirty();
+            void Load([MarshalAs(UnmanagedType.LPWStr)] string file, int mode);
+            void Save([MarshalAs(UnmanagedType.LPWStr)] string file, bool remember);
+            void SaveCompleted([MarshalAs(UnmanagedType.LPWStr)] string file);
+            void GetCurFile(out IntPtr file);
+        }
+        [StructLayout(LayoutKind.Sequential, Pack = 4)] struct PropertyKey { public Guid fmtid; public int pid; }
+        [StructLayout(LayoutKind.Explicit)] struct PropVariant { [FieldOffset(0)] public ushort vt; [FieldOffset(8)] public IntPtr p; [FieldOffset(16)] public IntPtr pad; }
+        [ComImport, Guid("886D8EEB-8CF2-4446-8D02-CDBA1DBDCF99"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+        interface IPropertyStore {
+            void GetCount(out int count);
+            void GetAt(int index, out PropertyKey key);
+            void GetValue(ref PropertyKey key, out PropVariant value);
+            void SetValue(ref PropertyKey key, ref PropVariant value);
+            void Commit();
+        }
+        [DllImport("ole32.dll")] static extern int PropVariantClear(ref PropVariant value);
+        /* System.AppUserModel.ID */
+        static PropertyKey Key() { PropertyKey k; k.fmtid = new Guid("9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3"); k.pid = 5; return k; }
+
+        /* El AppUserModelID de un acceso directo ("" si no tiene) */
+        public static string GetShortcut(string path) {
+            object link = new ShellLink();
+            try {
+                ((IPersistFile)link).Load(path, 0);
+                PropertyKey k = Key(); PropVariant v;
+                ((IPropertyStore)link).GetValue(ref k, out v);
+                try { return v.vt == 31 ? Marshal.PtrToStringUni(v.p) : ""; } finally { PropVariantClear(ref v); }
+            } finally { Marshal.ReleaseComObject(link); }
+        }
+        public static void SetShortcut(string path, string id) {
+            object link = new ShellLink();
+            try {
+                ((IPersistFile)link).Load(path, 2);   /* STGM_READWRITE */
+                PropertyKey k = Key();
+                PropVariant v = new PropVariant(); v.vt = 31; v.p = Marshal.StringToCoTaskMemUni(id);   /* VT_LPWSTR */
+                try { ((IPropertyStore)link).SetValue(ref k, ref v); ((IPropertyStore)link).Commit(); } finally { PropVariantClear(ref v); }
+                ((IPersistFile)link).Save(path, true);
+            } finally { Marshal.ReleaseComObject(link); }
+        }
+    }
+}
+"@
+
+# Pone la identidad del gestor a su acceso directo del menu Inicio (si no la tiene ya) y, con -Process, a este proceso
+function Set-ManagerAppId([switch]$Process) {
+    Import-ToolkitType 'PcToolkit.Core.AppId' -Source $AppIdSource
+    if ($Process) { [PcToolkit.Core.AppId]::SetProcess($ManagerAppId) }
+    $lnk = Get-StartMenuShortcut
+    if ([IO.File]::Exists($lnk) -and [PcToolkit.Core.AppId]::GetShortcut($lnk) -ne $ManagerAppId) {
+        [PcToolkit.Core.AppId]::SetShortcut($lnk, $ManagerAppId)
+    }
+}
+
 function Test-ManagerAutostart { Test-RunEntry 'PcToolkit' }
 
 function Set-ManagerAutostart([bool]$Enabled) {
@@ -471,6 +541,7 @@ function Register-Manager([bool]$Autostart = $true) {
     $lnk.IconLocation = Join-Path $AppDir 'assets\pc-toolkit.ico'
     $lnk.Description  = 'Gestor de utilidades de PC Toolkit'
     $lnk.Save()
+    try { Set-ManagerAppId } catch {}   # su icono en la barra de tareas (si falla, se instala igual)
     Set-ManagerAutostart $Autostart
 
     # Entrada en Configuracion > Aplicaciones para desinstalar como cualquier programa

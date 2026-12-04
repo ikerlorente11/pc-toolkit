@@ -34,6 +34,10 @@ $mutex     = New-Object Threading.Mutex($false, 'PcToolkit.Manager')
 try { $owned = $mutex.WaitOne(0) } catch [Threading.AbandonedMutexException] { $owned = $true }
 if (-not $owned) { [void]$showEvent.Set(); return }
 
+# Su propia identidad en la barra de tareas (icono y nombre de PC Toolkit, no los de PowerShell): antes de abrir
+# ninguna ventana
+try { Set-ManagerAppId -Process } catch {}
+
 # Tipos de C# (compilados una sola vez y guardados en la caché: ver Import-ToolkitType)
 Import-ToolkitType 'Native' -Source @"
 using System;
