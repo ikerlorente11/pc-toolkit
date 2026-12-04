@@ -40,8 +40,14 @@ function script:Test-EstanteriaRunning {
 
 # La última release de la app (etiqueta estanteria-v*): versión y dirección de su instalador
 function script:Get-EstanteriaLatest {
-    $releases = Invoke-RestMethod "https://api.github.com/repos/$script:EstanteriaRepo/releases?per_page=30" -UseBasicParsing
-    $release = $releases | Where-Object { $_.tag_name -like 'estanteria-v*' -and -not $_.draft } | Select-Object -First 1
+    # Las releases de todas las apps del repo van mezcladas: se recorren por páginas hasta dar con la suya (con una
+    # sola página de 30, una app que lleva tiempo sin publicar se quedaba fuera y parecía no tener ninguna)
+    $release = $null
+    for ($page = 1; -not $release -and $page -le 10; $page++) {
+        $releases = @((Invoke-RestMethod "https://api.github.com/repos/$script:EstanteriaRepo/releases?per_page=100&page=$page" -UseBasicParsing) | ForEach-Object { $_ })   # PS 5.1 da el array JSON como un solo objeto
+        $release = $releases | Where-Object { $_.tag_name -like 'estanteria-v*' -and -not $_.draft } | Select-Object -First 1
+        if ($releases.Count -lt 100) { break }
+    }
     if (-not $release) { throw 'No hay ninguna release de La Estantería todavía.' }
     $asset = $release.assets | Where-Object { $_.name -like '*setup.exe' } | Select-Object -First 1
     if (-not $asset) { throw "La release $($release.tag_name) no trae instalador." }

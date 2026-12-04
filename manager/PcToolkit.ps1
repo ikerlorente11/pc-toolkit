@@ -981,7 +981,7 @@ function Show-ToolPage([string]$Id) {
     # Acciones
     $actions = New-Ui '<StackPanel Orientation="Horizontal" Margin="0,12,0,0"/>'
     if ($t.log) {
-        $btnLog = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Ver registro"/>'
+        $btnLog = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Ver registro" Margin="0,0,6,0"/>'
         $btnLog.Tag = $Id
         $btnLog.Add_Click({ param($s, $e) Show-LogPage $s.Tag })
         [void]$actions.Children.Add($btnLog)
@@ -1113,9 +1113,9 @@ function Show-SettingsPage {
 
     [void]$panel.Children.Add((New-SectionHeader 'Otras acciones' 'Abrir la carpeta de PC Toolkit, ver su código en GitHub o cerrarlo.'))
     $more = New-Ui '<StackPanel Orientation="Horizontal"/>'
-    $btnFolder = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Abrir carpeta"/>'
+    $btnFolder = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Abrir carpeta" Margin="0,0,6,0"/>'
     $btnFolder.Add_Click({ Start-Process explorer.exe (Get-ToolkitRoot) })
-    $btnRepo = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="GitHub"/>'
+    $btnRepo = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="GitHub" Margin="0,0,6,0"/>'
     $btnRepo.Add_Click({ Start-Process 'https://github.com/ikerlorente11/pc-toolkit' })
     $btnExit = New-Ui '<Button Style="{StaticResource DangerButton}" Content="Salir"/>'
     $btnExit.Add_Click({ Exit-Manager })
@@ -1773,8 +1773,8 @@ $HotkeyCardXaml = @"
       </StackPanel>
       <Button x:Name="Change" Grid.Column="1" Style="{StaticResource SubtleButton}" Content="Cambiar"/>
     </Grid>
-    <StackPanel x:Name="More" Orientation="Horizontal" Margin="-12,6,0,0">
-      <Button x:Name="Disable" Style="{StaticResource SubtleButton}" Content="Desactivar"/>
+    <StackPanel x:Name="More" Orientation="Horizontal" Margin="0,6,0,0">
+      <Button x:Name="Disable" Style="{StaticResource SubtleButton}" Content="Desactivar" Margin="0,0,6,0"/>
       <Button x:Name="Reset" Style="{StaticResource SubtleButton}" Content="Restablecer"/>
     </StackPanel>
   </StackPanel>

@@ -126,7 +126,7 @@ $slider.Add_ValueChanged({
 [void]$panel.Children.Add((New-SectionHeader 'Probar' 'Reproduce los sonidos que Windows usa ahora mismo.'))
 $test = New-Ui @'
 <StackPanel Orientation="Horizontal">
-  <Button x:Name="Connect" Style="{StaticResource SubtleButton}" Margin="0,0,4,0">
+  <Button x:Name="Connect" Style="{StaticResource SubtleButton}" Margin="0,0,6,0">
     <StackPanel Orientation="Horizontal">
       <TextBlock Style="{StaticResource Icon}" Text="&#xE768;" FontSize="12"/>
       <TextBlock Text="Conectar" Margin="8,0,0,0" VerticalAlignment="Center"/>

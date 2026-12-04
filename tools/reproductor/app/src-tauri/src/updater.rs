@@ -13,7 +13,7 @@ use std::time::Duration;
 use serde::Serialize;
 use tauri::{AppHandle, Manager, Runtime, State};
 
-const RELEASES: &str = "https://api.github.com/repos/ikerlorente11/pc-toolkit/releases?per_page=40";
+const RELEASES: &str = "https://api.github.com/repos/ikerlorente11/pc-toolkit/releases?per_page=100";
 /// the app's release tags: `<TAG>v<version>`
 const TAG: &str = "reproductor-";
 /// PC Toolkit's scheduled task for this app's tool (it exists while the tool is installed)

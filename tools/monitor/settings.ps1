@@ -258,7 +258,7 @@ if ($script:MonitorEditing) {
 
     # Duplicar o borrar este perfil
     $buttons = New-Ui '<StackPanel Orientation="Horizontal" Margin="0,12,0,8"/>'
-    $bCopy = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Duplicar perfil"/>'
+    $bCopy = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Duplicar perfil" Margin="0,0,6,0"/>'
     $bCopy.Add_Click({ Invoke-Safe { New-MonitorProfileCopy $true } })
     $bDel = New-Ui '<Button Style="{StaticResource DangerButton}" Content="Borrar perfil"/>'
     $bDel.IsEnabled = @($cfg.Profiles).Count -gt 1

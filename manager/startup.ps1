@@ -299,7 +299,7 @@ function Show-StartupPage {
     if (-not $entries.Count) { [void]$panel.Children.Add((New-Hint 'No hay nada más que arranque con Windows.')) }
 
     $more = New-Ui '<StackPanel Orientation="Horizontal" Margin="0,8,0,0"/>'
-    $btnFolder = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Abrir carpeta Inicio"/>'
+    $btnFolder = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Abrir carpeta Inicio" Margin="0,0,6,0"/>'
     $btnFolder.Add_Click({ Start-Process explorer.exe ([Environment]::GetFolderPath('Startup')) })
     $btnSettings = New-Ui '<Button Style="{StaticResource SubtleButton}" Content="Inicio en Configuración"/>'
     $btnSettings.Add_Click({ Start-Process 'ms-settings:startupapps' })
