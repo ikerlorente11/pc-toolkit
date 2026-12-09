@@ -1,8 +1,8 @@
-//! The app updates itself when PC Toolkit does not do it for it (installed by hand from the release's setup.exe):
-//! it looks at the newest release of its own (tag `<TAG>v<version>` of the pc-toolkit repo), downloads its installer in
-//! the background and runs it silently, for the current user — on asking («Reiniciar ahora», then the app opens
-//! again) or when the app closes. With PC Toolkit's tool installed (its scheduled task exists), PC Toolkit updates it:
-//! the app does nothing, so they never fight.
+//! The app updates itself, with PC Toolkit or without it: it looks at the newest release of its own (tag
+//! `<TAG>v<version>` of the pc-toolkit repo), downloads its installer in the background and runs it silently, for the
+//! current user — on asking («Reiniciar ahora», then the app opens again) or when the app closes. PC Toolkit (its tool
+//! installed: its scheduled task exists) updates it too, but never while it is open: whichever comes first, the other
+//! then finds it up to date. (Before, with PC Toolkit the app waited for it: a new version took up to six hours.)
 //!
 //! The same file in La Estantería and El Reproductor; only the constants change.
 
@@ -83,15 +83,12 @@ fn latest() -> Result<Option<(String, String)>, String> {
     Ok(None)
 }
 
-/// Looks for a newer version and, unless PC Toolkit takes care of it, downloads it (to install on asking or on closing).
+/// Looks for a newer version and downloads it (to install on asking or on closing), with PC Toolkit or without it.
 #[tauri::command]
 pub async fn update_check<R: Runtime>(app: AppHandle<R>) -> Result<UpdateStatus, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let current = app.package_info().version.to_string();
         let mut status = UpdateStatus { current: current.clone(), managed: managed(), ..Default::default() };
-        if status.managed {
-            return Ok(status);
-        }
         let updater = app.state::<Updater>();
         if let Some((_, v)) = updater.ready.lock().unwrap().as_ref() {
             status.ready = Some(v.clone());
