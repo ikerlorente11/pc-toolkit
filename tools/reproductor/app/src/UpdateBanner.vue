@@ -11,9 +11,9 @@ import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { invoke } from '@tauri-apps/api/core'
 
 /**
- * The app updating itself when PC Toolkit does not (src-tauri/src/updater.rs): a minute after opening and every six
+ * The app updating itself, with PC Toolkit or without it (src-tauri/src/updater.rs): a minute after opening and every six
  * hours it looks for a newer release and downloads it; then this says so, and it installs on «Reiniciar ahora» or
- * when the app closes. Nothing shows when PC Toolkit takes care of it. The same file in La Estantería and El Reproductor.
+ * when the app closes. The same file in La Estantería and El Reproductor.
  */
 const props = defineProps<{ name: string }>()
 const name = props.name
@@ -23,7 +23,7 @@ let timer: any = null
 async function check() {
   try {
     const s = await invoke<{ managed: boolean; ready: string | null }>('update_check')
-    if (!s.managed && s.ready) ready.value = s.ready
+    if (s.ready) ready.value = s.ready
   } catch (_) { /* offline, or GitHub not answering: next time */ }
 }
 async function now() {

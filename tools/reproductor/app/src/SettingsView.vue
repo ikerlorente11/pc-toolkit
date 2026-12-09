@@ -135,6 +135,10 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.8.3</h3>
+        <ul class="rd-news">
+          <li>Se actualiza sola también con PC Toolkit: en cuanto sale una versión nueva se descarga y te avisa («Reiniciar ahora», o se instala al cerrar).</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.8.2</h3>
         <ul class="rd-news">
           <li>«Me gusta» es el mismo en todos tus dispositivos (con tu servidor): lo que marcas aquí sale en el móvil, y al revés.</li>
