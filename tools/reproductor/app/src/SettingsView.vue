@@ -135,6 +135,12 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.8.0</h3>
+        <ul class="rd-news">
+          <li>Karaoke, en la barra lateral: participantes, una cola que se prepara sola en este PC (la canción sin voz, la voz y la melodía), el Escenario con la letra grande y las notas que avanzan, tu voz encima, puntuación de hasta 10 000 con estrellas y récords, duelo y dueto, y «Calibrar el sonido» para la tele. Se instala desde Ajustes › Karaoke.</li>
+          <li>Vuelve el corazón: «Me gusta» en el reproductor y en las canciones, y «Me gusta» como la primera de tus listas.</li>
+          <li>Si una canción que eliges no se puede reproducir, se queda en ella y te dice por qué (▶ la intenta otra vez), en vez de saltar a otras. Al ir de una a otra solas, se para tras tres fallos seguidos o sin conexión.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.7.2</h3>
         <ul class="rd-news">
           <li>«Tu banda sonora»: la última cifra de los números grandes (el 9 de «139 minutos») ya no sale cortada por la derecha.</li>
