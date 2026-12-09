@@ -135,6 +135,11 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.8.2</h3>
+        <ul class="rd-news">
+          <li>«Me gusta» es el mismo en todos tus dispositivos (con tu servidor): lo que marcas aquí sale en el móvil, y al revés.</li>
+          <li>Las canciones que suenan desde YouTube Music ya no pueden sonar como otra distinta: si no la encuentra, te dice que no está.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.8.1</h3>
         <ul class="rd-news">
           <li>Karaoke, en la barra lateral: participantes, una cola que se prepara sola en este PC (la canción sin voz, la voz y la melodía), el Escenario con la letra grande y las notas que avanzan, tu voz encima, puntuación de hasta 10 000 con estrellas y récords, duelo y dueto, y «Calibrar el sonido» para la tele. Se instala desde Ajustes › Karaoke.</li>

@@ -176,8 +176,13 @@ fn songs_for(query: &str) -> Result<Vec<(String, String, String, u64)>, String> 
     Ok(hits)
 }
 
+/// how alike a result found by «artist title» must be (artist and title 2 each, length up to 2): two things of the three
+const MIN_ALIKE: u32 = 3;
+
 /// The song's video on YouTube Music: by its ISRC (the recording's own code: that very version) if a result as long
-/// comes; else, among the first songs for «artist title», the one most alike (its artist, its title, its length).
+/// comes with its artist or its title; else, among the first songs for «artist title», the one most alike (its artist,
+/// its title, its length), if it looks like it in two of the three. Searching an ISRC is a text search: it brings any
+/// song (an audiobook, someone else's song as long), and the first one as long played instead of the asked one.
 fn search(yt: &Yt, artist: &str, title: &str, duration: u64, isrc: &str) -> Result<String, String> {
     let key = format!("{artist}\n{title}\n{isrc}");
     if let Some(found) = yt.found.lock().unwrap().get(&key) {
@@ -185,27 +190,33 @@ fn search(yt: &Yt, artist: &str, title: &str, duration: u64, isrc: &str) -> Resu
     }
     let t = Instant::now();
     let close = |length: u64, by: u64| duration == 0 || length == 0 || length.abs_diff(duration) <= by;
+    let (wanted_artist, wanted_title) = (plain(artist), plain(title));
+    let same_artist = |h: &(String, String, String, u64)| plain(&h.2).contains(&wanted_artist);
+    let same_title = |h: &(String, String, String, u64)| {
+        let found = plain(&h.1);
+        !found.is_empty() && (found.contains(&wanted_title) || wanted_title.contains(&found))
+    };
     let mut best = None;
     let mut how = "";
     if !isrc.is_empty() {
         if let Ok(hits) = songs_for(isrc) {
-            best = hits.iter().take(3).find(|h| close(h.3, 5)).map(|h| h.0.clone());
+            best = hits.iter().take(3).find(|h| close(h.3, 5) && (same_artist(h) || same_title(h))).map(|h| h.0.clone());
             how = "ISRC";
         }
     }
     if best.is_none() {
         let hits = songs_for(&format!("{artist} {title}"))?;
-        let (wanted_artist, wanted_title) = (plain(artist), plain(title));
         let score = |h: &(String, String, String, u64)| {
             let mut n = 0;
-            if plain(&h.2).contains(&wanted_artist) { n += 2 }
-            let found = plain(&h.1);
-            if !found.is_empty() && (found.contains(&wanted_title) || wanted_title.contains(&found)) { n += 2 }
+            if same_artist(h) { n += 2 }
+            if same_title(h) { n += 2 }
             if duration > 0 && h.3 > 0 { n += if h.3.abs_diff(duration) <= 3 { 2 } else if h.3.abs_diff(duration) <= 8 { 1 } else { 0 } }
             n
         };
-        // the most alike of the first five (the first of them on a tie)
-        best = hits.iter().take(5).enumerate().max_by_key(|(i, h)| (score(h), std::cmp::Reverse(*i))).map(|(_, h)| h.0.clone());
+        // the most alike of the first five (the first of them on a tie), if it is alike in two things of the three:
+        // else nothing, rather than another song
+        best = hits.iter().take(5).enumerate().max_by_key(|(i, h)| (score(h), std::cmp::Reverse(*i)))
+            .filter(|(_, h)| score(h) >= MIN_ALIKE).map(|(_, h)| h.0.clone());
         how = "artista y título";
     }
     eprintln!("yt: buscar «{artist} – {title}» ({how}) {} ms → {}", t.elapsed().as_millis(), best.as_deref().unwrap_or("nada"));
