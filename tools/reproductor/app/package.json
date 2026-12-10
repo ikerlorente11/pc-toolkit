@@ -17,7 +17,7 @@
     "@tauri-apps/plugin-http": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.2.6",
     "@tauri-apps/plugin-store": "^2.2.0",
-    "reproductor-player": "github:ikerlorente11/reproductor#6fb2b1d58d1db5da3a087ab791c2312c78b8c27b&path:player",
+    "reproductor-player": "github:ikerlorente11/reproductor#0fb1071f1e38c2009e26972b8527b039252c4c2c&path:player",
     "vue": "^3.5.13"
   },
   "devDependencies": {
