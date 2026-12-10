@@ -902,7 +902,9 @@ fn obtener<R: Runtime>(app: &AppHandle<R>, url: &str, tmp: &Path) -> Result<(Pat
         if let Some(f) = propio {
             return Ok((f, false));
         }
-        por_media(app, ruta, tmp)?;
+        // with its query: YouTube's songs say there which one they are (`y/q?artist=…&title=…&d=…`)
+        let pedida = media.unwrap_or_default().split('#').next().unwrap_or_default();
+        por_media(app, pedida, tmp)?;
         return Ok((tmp.to_path_buf(), true));
     }
     if url.starts_with("http://") || url.starts_with("https://") {
