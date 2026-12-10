@@ -80,6 +80,9 @@ jobs:
           prerelease: false
       # La release de la app no puede quedarse como «Latest»: releases/latest/download/PCToolkit-Setup.exe
       # (el enlace de descarga del gestor) apunta siempre a la última release de PC Toolkit (vX.Y.Z).
+      # Y su instalador, copiado con nombre fijo a la release «descargas» (prerelease: nunca «Latest», y los
+      # actualizadores buscan su etiqueta <app>-v*): el enlace de descarga directa de la web,
+      # releases/download/descargas/<Nombre>-Setup.exe, siempre da la última versión.
       - if: startsWith(github.ref, 'refs/tags/estanteria-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -87,6 +90,10 @@ jobs:
         run: |
           v=$(gh release list -R ${{ github.repository }} -L 100 --json tagName,createdAt --jq '[.[] | select(.tagName | test("^v[0-9]"))] | sort_by(.createdAt) | last | .tagName')
           gh release edit "$v" --latest -R ${{ github.repository }}
+          d=$(mktemp -d)
+          gh release download "${{ github.ref_name }}" -p '*setup.exe' -D "$d" -R ${{ github.repository }}
+          cp "$d"/*setup.exe "$d/LaEstanteria-Setup.exe"
+          gh release upload descargas "$d/LaEstanteria-Setup.exe" --clobber -R ${{ github.repository }}
 
   puntero-app:
     name: El Puntero (Windows)
@@ -126,6 +133,9 @@ jobs:
           prerelease: false
       # La release de la app no puede quedarse como «Latest»: releases/latest/download/PCToolkit-Setup.exe
       # (el enlace de descarga del gestor) apunta siempre a la última release de PC Toolkit (vX.Y.Z).
+      # Y su instalador, copiado con nombre fijo a la release «descargas» (prerelease: nunca «Latest», y los
+      # actualizadores buscan su etiqueta <app>-v*): el enlace de descarga directa de la web,
+      # releases/download/descargas/<Nombre>-Setup.exe, siempre da la última versión.
       - if: startsWith(github.ref, 'refs/tags/puntero-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -133,6 +143,10 @@ jobs:
         run: |
           v=$(gh release list -R ${{ github.repository }} -L 100 --json tagName,createdAt --jq '[.[] | select(.tagName | test("^v[0-9]"))] | sort_by(.createdAt) | last | .tagName')
           gh release edit "$v" --latest -R ${{ github.repository }}
+          d=$(mktemp -d)
+          gh release download "${{ github.ref_name }}" -p '*setup.exe' -D "$d" -R ${{ github.repository }}
+          cp "$d"/*setup.exe "$d/ElPuntero-Setup.exe"
+          gh release upload descargas "$d/ElPuntero-Setup.exe" --clobber -R ${{ github.repository }}
 
   reproductor-app:
     name: El Reproductor (Windows)
@@ -172,6 +186,9 @@ jobs:
           prerelease: false
       # La release de la app no puede quedarse como «Latest»: releases/latest/download/PCToolkit-Setup.exe
       # (el enlace de descarga del gestor) apunta siempre a la última release de PC Toolkit (vX.Y.Z).
+      # Y su instalador, copiado con nombre fijo a la release «descargas» (prerelease: nunca «Latest», y los
+      # actualizadores buscan su etiqueta <app>-v*): el enlace de descarga directa de la web,
+      # releases/download/descargas/<Nombre>-Setup.exe, siempre da la última versión.
       - if: startsWith(github.ref, 'refs/tags/reproductor-v')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -179,3 +196,7 @@ jobs:
         run: |
           v=$(gh release list -R ${{ github.repository }} -L 100 --json tagName,createdAt --jq '[.[] | select(.tagName | test("^v[0-9]"))] | sort_by(.createdAt) | last | .tagName')
           gh release edit "$v" --latest -R ${{ github.repository }}
+          d=$(mktemp -d)
+          gh release download "${{ github.ref_name }}" -p '*setup.exe' -D "$d" -R ${{ github.repository }}
+          cp "$d"/*setup.exe "$d/ElReproductor-Setup.exe"
+          gh release upload descargas "$d/ElReproductor-Setup.exe" --clobber -R ${{ github.repository }}
