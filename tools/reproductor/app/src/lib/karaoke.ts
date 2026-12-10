@@ -4,7 +4,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { PhysicalPosition, availableMonitors, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
-import type { AlmacenLetras, CanalEscenario, CancionKaraoke, KaraokeBackend, KaraokeStatus, LetraGuardada, LetraMotor, Mensaje, MetaCancion, PantallasKaraoke, Pedido,
+import type { AlmacenLetras, CanalEscenario, CancionKaraoke, KaraokeBackend, KaraokeStatus, LetraGuardada, LetraMotor, Mensaje, MetaCancion, PantallasKaraoke, Pedido, Preparada,
               PedidoLetra, Trabajo } from 'reproductor-player'
 import { mediaUrl } from './device'
 
@@ -29,6 +29,8 @@ export function desktopKaraoke(): KaraokeBackend {
       if (!c) return null
       return { instrumental: mediaUrl(`${c.ruta}/instrumental.opus`), voz: mediaUrl(`${c.ruta}/voz.opus`), melodia: mediaUrl(`${c.ruta}/melodia.json`), meta: c.meta }
     },
+    preparadas: () => invoke<Preparada[]>('karaoke_preparadas'),
+    borrarPreparada: (clave: string) => invoke('karaoke_preparada_borrar', { clave }),
     setLimite: (bytes: number | null) => invoke('karaoke_cache_limite', { bytes }),
     vaciar: () => invoke('karaoke_cache_vaciar'),
     // the lyrics no source has, written by the pack (Whisper on the separated voice)

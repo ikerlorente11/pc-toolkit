@@ -45,6 +45,9 @@ pub struct Pedido {
     url: String,
     #[serde(default)]
     titulo: String,
+    /// the song as the pages show it (title, artist, cover…): kept with it, for the list of songs prepared
+    #[serde(default)]
+    cancion: Option<serde_json::Value>,
 }
 
 /// How a song goes: `pendiente`, `obteniendo` (the song is fetched), `leyendo`, `separando`, `melodia`, `guardando`,
@@ -78,7 +81,7 @@ pub struct PedidoLetra {
 
 impl PedidoLetra {
     fn pedido(&self) -> Pedido {
-        Pedido { clave: self.clave.clone(), url: self.url.clone(), titulo: self.titulo.clone() }
+        Pedido { clave: self.clave.clone(), url: self.url.clone(), titulo: self.titulo.clone(), cancion: None }
     }
 }
 
@@ -265,6 +268,17 @@ pub fn karaoke_cola<R: Runtime>(app: AppHandle<R>, k: State<'_, Karaoke>, pedido
         }
     }
     let estados = pedidos.iter().map(|p| estado_de(&app, &i, &p.clave)).collect();
+    // the songs prepared before their names were kept: kept now
+    for p in &pedidos {
+        if let (Some(c), true) = (&p.cancion, lista(&app, &p.clave)) {
+            if let Ok(base) = canciones(&app) {
+                let f = base.join(id(&p.clave)).join("cancion.json");
+                if !f.is_file() {
+                    let _ = fs::write(f, serde_json::to_vec(c).unwrap_or_default());
+                }
+            }
+        }
+    }
     i.cola = pedidos;
     if !i.hilo {
         i.hilo = true;
@@ -304,6 +318,71 @@ pub fn karaoke_cancion<R: Runtime>(app: AppHandle<R>, clave: String) -> Option<C
     let meta = serde_json::from_slice(&fs::read(carpeta.join("meta.json")).ok()?).ok()?;
     let _ = fs::write(carpeta.join("usado"), b"");
     Some(Cancion { ruta: format!("k/{}", id(&clave)), meta })
+}
+
+/// A song prepared, in the cache: its key, the song as the pages gave it (none if it was prepared before it was kept),
+/// when it was last sung (or prepared; ms since 1970) and how much it takes.
+#[derive(Serialize)]
+pub struct Preparada {
+    clave: String,
+    cancion: Option<serde_json::Value>,
+    usado: u64,
+    bytes: u64,
+}
+
+/// A song of the catalogue (`yt:<Deezer's id>`) as the pages know it, from Deezer: for the songs prepared before their
+/// names were kept with them (and those prepared to write their lyrics).
+fn del_catalogo(clave: &str) -> Option<serde_json::Value> {
+    let id: u64 = clave.strip_prefix("yt:")?.parse().ok()?;
+    let agente = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(5)).timeout_read(Duration::from_secs(10)).build();
+    let t: serde_json::Value = agente.get(&format!("https://api.deezer.com/track/{id}")).call().ok()?.into_json().ok()?;
+    let titulo = t["title"].as_str()?;
+    let artista = t["artist"]["name"].as_str().unwrap_or_default();
+    let duracion = t["duration"].as_u64().unwrap_or(0);
+    Some(serde_json::json!({
+        "key": clave, "path": "", "title": titulo, "artist": artista, "album": t["album"]["title"].as_str().unwrap_or_default(),
+        "cover": t["album"]["cover_big"].as_str().or(t["album"]["cover_medium"].as_str()), "duration": duracion,
+        "trackId": id, "artistId": t["artist"]["id"].as_u64(), "albumId": t["album"]["id"].as_u64(),
+        "stream": { "artist": artista, "title": titulo, "duration": duracion, "isrc": t["isrc"].as_str() }
+    }))
+}
+
+/// The songs prepared, the last sung first: they can be sung again at once. Those of the catalogue whose names were not
+/// kept are looked up (once: then kept).
+#[tauri::command]
+pub async fn karaoke_preparadas<R: Runtime>(app: AppHandle<R>) -> Vec<Preparada> {
+    tauri::async_runtime::spawn_blocking(move || preparadas(&app)).await.unwrap_or_default()
+}
+
+fn preparadas<R: Runtime>(app: &AppHandle<R>) -> Vec<Preparada> {
+    let mut out: Vec<Preparada> = en_cache(app)
+        .into_iter()
+        .filter_map(|(p, bytes, usado)| {
+            let clave = fs::read_to_string(p.join("clave")).ok()?;
+            let mut cancion: Option<serde_json::Value> = fs::read(p.join("cancion.json")).ok().and_then(|b| serde_json::from_slice(&b).ok());
+            if cancion.is_none() {
+                cancion = del_catalogo(&clave);
+                if let Some(c) = &cancion {
+                    let _ = fs::write(p.join("cancion.json"), serde_json::to_vec(c).unwrap_or_default());
+                }
+            }
+            let usado = usado.duration_since(SystemTime::UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
+            Some(Preparada { clave, cancion, usado, bytes })
+        })
+        .collect();
+    out.sort_by(|a, b| b.usado.cmp(&a.usado));
+    out
+}
+
+/// A song taken out of the cache (it is prepared again if it comes back to the queue).
+#[tauri::command]
+pub fn karaoke_preparada_borrar<R: Runtime>(app: AppHandle<R>, k: State<'_, Karaoke>, clave: String) {
+    if k.interior.lock().unwrap().cola.iter().any(|p| p.clave == clave) {
+        return;
+    }
+    if let Ok(base) = canciones(&app) {
+        let _ = fs::remove_dir_all(base.join(id(&clave)));
+    }
 }
 
 /// A file of a song of the cache, for the media protocol (`<id>/<file>`): only the song's own files.
@@ -593,6 +672,9 @@ fn procesar<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, p: &Pedido) -> Result<S
     let _ = fs::remove_dir_all(&destino);
     fs::rename(&parte, &destino).map_err(|e| e.to_string())?;
     let _ = fs::write(destino.join("clave"), p.clave.as_bytes());
+    if let Some(c) = &p.cancion {
+        let _ = fs::write(destino.join("cancion.json"), serde_json::to_vec(c).unwrap_or_default());
+    }
     aprender_velocidad(app, &destino);
     Ok(dispositivo)
 }

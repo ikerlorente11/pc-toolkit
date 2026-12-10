@@ -135,6 +135,12 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.8.4</h3>
+        <ul class="rd-news">
+          <li>Karaoke: las notas se llenan mientras las cantas (doradas si salen perfectas), «Ver la nota» en cuanto se acaban, el micro ya no coge ruiditos sueltos y el «uoooo» sin letra no cuenta.</li>
+          <li>Karaoke: pestaña «Preparadas» con las canciones ya listas en este PC, para volver a cantarlas al momento; y las canciones de YouTube Music (como Bohemian Rhapsody) ya se preparan bien.</li>
+          <li>«Añadir a lista» en cada fila de las listas, en la cola y en el reproductor; se ve qué lista está sonando; la barra lateral ocupa menos y las búsquedas no repiten canciones.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.8.3</h3>
         <ul class="rd-news">
           <li>Se actualiza sola también con PC Toolkit: en cuanto sale una versión nueva se descarga y te avisa («Reiniciar ahora», o se instala al cerrar).</li>

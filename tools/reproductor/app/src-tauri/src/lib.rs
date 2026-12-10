@@ -133,7 +133,7 @@ pub fn run() {
             cloud::cloud_set, cloud::cloud_list, cloud::cloud_remove, cloud::offline_have, cloud::offline_get, cloud::offline_remove, cloud::offline_cancel,
             updater::update_check, updater::update_install,
             window::set_background, window::media_state, yt::yt_prepare,
-            karaoke::karaoke_status, karaoke::karaoke_latest, karaoke::karaoke_install, karaoke::karaoke_cola, karaoke::karaoke_estados,
+            karaoke::karaoke_status, karaoke::karaoke_latest, karaoke::karaoke_install, karaoke::karaoke_cola, karaoke::karaoke_estados, karaoke::karaoke_preparadas, karaoke::karaoke_preparada_borrar,
             karaoke::karaoke_reintentar, karaoke::karaoke_cancion, karaoke::karaoke_cache_limite, karaoke::karaoke_cache_vaciar,
             karaoke::karaoke_letras_estado, karaoke::karaoke_letra, karaoke::karaoke_letra_estado, karaoke::karaoke_letra_cancelar,
             karaoke::karaoke_letra_resultado, letras::letras_leer, letras::letras_guardar, letras::letras_borrar, letras::letras_todas
