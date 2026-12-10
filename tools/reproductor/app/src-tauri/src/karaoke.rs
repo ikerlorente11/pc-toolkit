@@ -634,6 +634,7 @@ fn whisper_listo<R: Runtime>(app: &AppHandle<R>) -> bool {
 }
 
 /// Whisper's model, downloaded the first time (each file into `.part`, renamed when whole; the other revisions go).
+/// The big one goes in pieces at once: Hugging Face gives ~1.5 MB/s to each connection, 8 of them ~10 times that.
 fn bajar_whisper<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, clave: &str) -> Result<PathBuf, String> {
     let (repo, rev, ficheros) = whisper(app).ok_or("el paquete karaoke instalado no escribe letras: hay que actualizarlo")?;
     let d = whisper_dir(app, &rev)?;
@@ -643,39 +644,57 @@ fn bajar_whisper<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, clave: &str) -> Re
     let _una = k.instalando.lock().unwrap();
     fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     let agente = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).build();
+    let sigue = || k.interior.lock().unwrap().letras.iter().any(|l| l.clave == clave);
     for f in &ficheros {
         let destino = d.join(f);
         if destino.is_file() {
             continue;
         }
         let url = format!("https://huggingface.co/{repo}/resolve/{rev}/{f}");
-        let res = agente.get(&url).set("User-Agent", "El-Reproductor").call().map_err(|e| format!("no se pudo descargar el modelo de las letras ({e})"))?;
-        let total: u64 = res.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let total: u64 = agente.head(&url).set("User-Agent", "El-Reproductor").call()
+            .map_err(|e| format!("no se pudo descargar el modelo de las letras ({e})"))?
+            .header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
         let parte = d.join(format!("{f}.part"));
-        let mut out = fs::File::create(&parte).map_err(|e| e.to_string())?;
-        let mut cuerpo = res.into_reader();
-        let mut buf = vec![0u8; 1 << 16];
-        let (mut hecho, mut dicho) = (0u64, std::time::Instant::now());
-        loop {
-            let n = std::io::Read::read(&mut cuerpo, &mut buf).map_err(|e| format!("la descarga del modelo se cortó ({e})"))?;
-            if n == 0 {
-                break;
+        let hecho = std::sync::atomic::AtomicU64::new(0);
+        let parar = std::sync::atomic::AtomicBool::new(false);
+        let hilos: u64 = if total > 50_000_000 { 8 } else { 1 };
+        fs::File::create(&parte).and_then(|x| x.set_len(total)).map_err(|e| e.to_string())?;
+        let fallo: Mutex<Option<String>> = Mutex::new(None);
+        std::thread::scope(|sc| {
+            let trozo = total.div_ceil(hilos).max(1);
+            let mut trabajos = vec![];
+            for n in 0..hilos {
+                let (desde, hasta) = (n * trozo, ((n + 1) * trozo).min(total));
+                if desde >= hasta && total > 0 {
+                    continue;
+                }
+                let (agente, url, parte, hecho, parar, fallo) = (&agente, &url, &parte, &hecho, &parar, &fallo);
+                trabajos.push(sc.spawn(move || {
+                    if let Err(e) = bajar_trozo(agente, url, parte, desde, hasta, total, hecho, parar) {
+                        parar.store(true, std::sync::atomic::Ordering::Relaxed);
+                        fallo.lock().unwrap().get_or_insert(e);
+                    }
+                }));
             }
-            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
-            hecho += n as u64;
-            // the big file is all of it: the others take a moment
-            if total > 10_000_000 && dicho.elapsed() > Duration::from_millis(300) {
-                let mut t = Trabajo::nuevo(clave, "modelo");
-                t.progreso = hecho as f32 / total as f32;
-                poner_letra(app, k, t);
-                dicho = std::time::Instant::now();
+            // how it goes, and whether it is still wanted, while the pieces come
+            while !trabajos.iter().all(|t| t.is_finished()) {
+                std::thread::sleep(Duration::from_millis(300));
+                if total > 10_000_000 {
+                    let mut t = Trabajo::nuevo(clave, "modelo");
+                    t.progreso = hecho.load(std::sync::atomic::Ordering::Relaxed) as f32 / total as f32;
+                    poner_letra(app, k, t);
+                }
+                if !sigue() {
+                    parar.store(true, std::sync::atomic::Ordering::Relaxed);
+                    fallo.lock().unwrap().get_or_insert("cancelada".into());
+                }
             }
-            if !k.interior.lock().unwrap().letras.iter().any(|l| l.clave == clave) {
-                return Err("cancelada".into());
-            }
+        });
+        if let Some(e) = fallo.into_inner().unwrap() {
+            let _ = fs::remove_file(&parte);
+            return Err(e);
         }
-        drop(out);
-        if total > 0 && hecho != total {
+        if total > 0 && hecho.into_inner() != total {
             let _ = fs::remove_file(&parte);
             return Err("la descarga del modelo llegó incompleta".into());
         }
@@ -687,6 +706,67 @@ fn bajar_whisper<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, clave: &str) -> Re
         }
     }
     Ok(d)
+}
+
+/// One piece of a file (`desde`..`hasta`; all of it when the size is not known), into its place of `parte`; a cut
+/// connection goes on from where it stopped (3 times).
+#[allow(clippy::too_many_arguments)]
+fn bajar_trozo(agente: &ureq::Agent, url: &str, parte: &Path, desde: u64, hasta: u64, total: u64,
+               hecho: &std::sync::atomic::AtomicU64, parar: &std::sync::atomic::AtomicBool) -> Result<(), String> {
+    use std::io::{Read, Seek, SeekFrom};
+    use std::sync::atomic::Ordering;
+    let mut f = fs::OpenOptions::new().write(true).open(parte).map_err(|e| e.to_string())?;
+    let mut pos = desde;
+    let mut intentos = 0;
+    let mut buf = vec![0u8; 1 << 16];
+    while total == 0 || pos < hasta {
+        let mut req = agente.get(url).set("User-Agent", "El-Reproductor");
+        if total > 0 {
+            req = req.set("Range", &format!("bytes={pos}-{}", hasta - 1));
+        }
+        let res = match req.call() {
+            Ok(r) if total == 0 || r.status() == 206 || (pos == 0 && hasta == total) => r,
+            Ok(r) => return Err(format!("el servidor del modelo no admite trozos ({})", r.status())),
+            Err(e) => {
+                intentos += 1;
+                if intentos > 3 {
+                    return Err(format!("no se pudo descargar el modelo de las letras ({e})"));
+                }
+                std::thread::sleep(Duration::from_secs(2));
+                continue;
+            }
+        };
+        f.seek(SeekFrom::Start(pos)).map_err(|e| e.to_string())?;
+        let mut cuerpo = res.into_reader();
+        loop {
+            if parar.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            match cuerpo.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let n = if total > 0 { n.min((hasta - pos) as usize) } else { n };
+                    f.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+                    pos += n as u64;
+                    hecho.fetch_add(n as u64, Ordering::Relaxed);
+                    if total > 0 && pos >= hasta {
+                        break;
+                    }
+                }
+                Err(_) => break,
+            }
+        }
+        if total == 0 {
+            return Ok(());
+        }
+        if pos < hasta {
+            intentos += 1;
+            if intentos > 3 {
+                return Err("la descarga del modelo se cortó".into());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// The pack writes the lyrics of a song of the cache (its voice) into its folder (letra.json).
