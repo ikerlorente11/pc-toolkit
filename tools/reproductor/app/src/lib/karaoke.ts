@@ -4,7 +4,8 @@ import { invoke } from '@tauri-apps/api/core'
 import { emit, listen } from '@tauri-apps/api/event'
 import { WebviewWindow } from '@tauri-apps/api/webviewWindow'
 import { PhysicalPosition, availableMonitors, currentMonitor, getCurrentWindow } from '@tauri-apps/api/window'
-import type { CanalEscenario, CancionKaraoke, KaraokeBackend, KaraokeStatus, Mensaje, MetaCancion, PantallasKaraoke, Pedido, Trabajo } from 'reproductor-player'
+import type { AlmacenLetras, CanalEscenario, CancionKaraoke, KaraokeBackend, KaraokeStatus, LetraGuardada, LetraMotor, Mensaje, MetaCancion, PantallasKaraoke, Pedido,
+              PedidoLetra, Trabajo } from 'reproductor-player'
 import { mediaUrl } from './device'
 
 function escuchar<T>(evento: string, fn: (p: T) => void): () => void {
@@ -29,7 +30,26 @@ export function desktopKaraoke(): KaraokeBackend {
       return { instrumental: mediaUrl(`${c.ruta}/instrumental.opus`), voz: mediaUrl(`${c.ruta}/voz.opus`), melodia: mediaUrl(`${c.ruta}/melodia.json`), meta: c.meta }
     },
     setLimite: (bytes: number | null) => invoke('karaoke_cache_limite', { bytes }),
-    vaciar: () => invoke('karaoke_cache_vaciar')
+    vaciar: () => invoke('karaoke_cache_vaciar'),
+    // the lyrics no source has, written by the pack (Whisper on the separated voice)
+    letras: {
+      estado: () => invoke<{ puede: boolean; modelo: boolean }>('karaoke_letras_estado'),
+      generar: (pedido: PedidoLetra) => invoke<Trabajo>('karaoke_letra', { pedido }),
+      estadoDe: (clave: string) => invoke<Trabajo | null>('karaoke_letra_estado', { clave }),
+      cancelar: (clave: string) => invoke<void>('karaoke_letra_cancelar', { clave }),
+      resultado: (clave: string) => invoke<LetraMotor | null>('karaoke_letra_resultado', { clave }),
+      onTrabajo: (fn) => escuchar('karaoke-letra', fn)
+    }
+  }
+}
+
+/** The lyrics written on this PC (src-tauri/src/letras.rs), apart from the karaoke's cache. */
+export function desktopLetras(): AlmacenLetras {
+  return {
+    leer: (clave: string) => invoke<LetraGuardada | null>('letras_leer', { clave }),
+    guardar: (clave: string, letra: LetraGuardada) => invoke<void>('letras_guardar', { clave, letra }),
+    borrar: (clave: string) => invoke<void>('letras_borrar', { clave }),
+    todas: () => invoke<LetraGuardada[]>('letras_todas')
   }
 }
 

@@ -11,6 +11,12 @@
 //!
 //! The cache has a limit (5 GB by default, never more than a tenth of the disk's free space); past it, the songs sung
 //! longest ago go first, never one of the queue.
+//!
+//! The same pack also writes the lyrics of a song no source has lyrics for (`karaoke_letra`, from the lyrics panel):
+//! the song is separated first if it is not in the cache, then `karaoke.exe letra` runs Whisper on its voice and leaves
+//! `letra.json` beside it. Those go before the karaoke's queue (somebody is waiting with the panel open). Whisper's
+//! model (1.6 GB) is not in the pack either: it is downloaded the first time from Hugging Face, the revision the pack
+//! names, into `<app data>/karaoke/whisper/<revision>/`. How it goes reaches the page as `karaoke-letra` events.
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
@@ -59,10 +65,30 @@ impl Trabajo {
     }
 }
 
+/// A song whose lyrics are to be written: like a Pedido, and the language if it was chosen (none: Whisper tells).
+#[derive(Clone, Deserialize)]
+pub struct PedidoLetra {
+    clave: String,
+    url: String,
+    #[serde(default)]
+    titulo: String,
+    #[serde(default)]
+    idioma: Option<String>,
+}
+
+impl PedidoLetra {
+    fn pedido(&self) -> Pedido {
+        Pedido { clave: self.clave.clone(), url: self.url.clone(), titulo: self.titulo.clone() }
+    }
+}
+
 #[derive(Default)]
 struct Interior {
     cola: Vec<Pedido>,
     trabajos: HashMap<String, Trabajo>,
+    /// the songs whose lyrics are to be written, in the order they were asked for, and how each goes
+    letras: Vec<PedidoLetra>,
+    trabajos_letra: HashMap<String, Trabajo>,
     /// the song being processed and the pack working on it (killed if the song leaves the queue)
     actual: Option<(String, Arc<Mutex<Child>>)>,
     hilo: bool,
@@ -124,6 +150,11 @@ fn lista<R: Runtime>(app: &AppHandle<R>, clave: &str) -> bool {
 
 fn emitir<R: Runtime>(app: &AppHandle<R>, t: &Trabajo) {
     let _ = app.emit("karaoke-trabajo", t);
+}
+
+/// Somebody still wants this song: it is in the karaoke's queue or its lyrics are to be written.
+fn quiere(i: &Interior, clave: &str) -> bool {
+    i.cola.iter().any(|p| p.clave == clave) || i.letras.iter().any(|p| p.clave == clave)
 }
 
 /// A song's state now: its job if it has one, ready if it is in the cache, waiting if not.
@@ -229,7 +260,7 @@ pub fn karaoke_cola<R: Runtime>(app: AppHandle<R>, k: State<'_, Karaoke>, pedido
     // what left the queue is forgotten (its errors too); the one being processed, stopped
     i.trabajos.retain(|c, _| claves.contains(c.as_str()));
     if let Some((actual, hijo)) = &i.actual {
-        if !claves.contains(actual.as_str()) {
+        if !claves.contains(actual.as_str()) && !i.letras.iter().any(|l| &l.clave == actual) {
             let _ = hijo.lock().unwrap().kill();
         }
     }
@@ -384,50 +415,101 @@ pub fn karaoke_cache_vaciar<R: Runtime>(app: AppHandle<R>, k: State<'_, Karaoke>
 
 // ---- the work ----
 
-/// The thread that processes the queue: the first song not ready nor failed, one at a time, for as long as the app runs.
+enum Tarea {
+    Cancion(Pedido),
+    Letra(PedidoLetra),
+}
+
+/// The thread that processes the queue: the lyrics asked for first (somebody waits with the panel open), then the
+/// first song of the karaoke's queue not ready nor failed; one at a time, for as long as the app runs.
 fn trabajar<R: Runtime>(app: AppHandle<R>) {
     let k = app.state::<Karaoke>();
     loop {
-        let pedido = {
+        let tarea = {
             let mut i = k.interior.lock().unwrap();
             loop {
                 let instalado = exe(&app, &config(&app)).is_some();
+                let letra = i.letras.first().cloned();
                 let siguiente = i.cola.iter().find(|p| !lista(&app, &p.clave) && !matches!(i.trabajos.get(&p.clave), Some(t) if t.estado == "error")).cloned();
-                match siguiente {
-                    Some(p) if instalado => break p,
+                match (letra, siguiente) {
+                    (Some(l), _) if instalado => break Tarea::Letra(l),
+                    (_, Some(p)) if instalado => break Tarea::Cancion(p),
                     _ => i = k.despertar.wait_timeout(i, Duration::from_secs(30)).unwrap().0,
                 }
             }
         };
-        let resultado = procesar(&app, &k, &pedido);
-        let mut i = k.interior.lock().unwrap();
-        let sigue = i.cola.iter().any(|p| p.clave == pedido.clave);
-        i.actual = None;
-        let t = match resultado {
-            Ok(dispositivo) => {
-                let mut t = Trabajo::nuevo(&pedido.clave, "lista");
-                t.progreso = 1.0;
-                t.dispositivo = Some(dispositivo);
-                t
-            }
-            // it left the queue while it was processed: nothing to say
-            Err(_) if !sigue => {
-                i.trabajos.remove(&pedido.clave);
-                continue;
-            }
-            Err(e) => {
-                log(&app, &format!("{} ({}): {e}", pedido.titulo, pedido.clave));
-                let mut t = Trabajo::nuevo(&pedido.clave, "error");
-                t.error = Some(e);
-                t
-            }
-        };
-        i.trabajos.insert(pedido.clave.clone(), t.clone());
-        let guardar: HashSet<String> = i.cola.iter().map(|p| id(&p.clave)).collect();
-        drop(i);
-        emitir(&app, &t);
-        recortar(&app, &guardar);
+        match tarea {
+            Tarea::Cancion(p) => cancion_hecha(&app, &k, &p, procesar(&app, &k, &p)),
+            Tarea::Letra(l) => letra_hecha(&app, &k, &l),
+        }
     }
+}
+
+/// A song of the queue processed (or failed): into the jobs, told to the page, the cache trimmed.
+fn cancion_hecha<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, pedido: &Pedido, resultado: Result<String, String>) {
+    let mut i = k.interior.lock().unwrap();
+    let sigue = quiere(&i, &pedido.clave);
+    i.actual = None;
+    let t = match resultado {
+        Ok(dispositivo) => {
+            let mut t = Trabajo::nuevo(&pedido.clave, "lista");
+            t.progreso = 1.0;
+            t.dispositivo = Some(dispositivo);
+            t
+        }
+        // it left the queue while it was processed: nothing to say
+        Err(_) if !sigue => {
+            i.trabajos.remove(&pedido.clave);
+            return;
+        }
+        Err(e) => {
+            log(app, &format!("{} ({}): {e}", pedido.titulo, pedido.clave));
+            let mut t = Trabajo::nuevo(&pedido.clave, "error");
+            t.error = Some(e);
+            t
+        }
+    };
+    i.trabajos.insert(pedido.clave.clone(), t.clone());
+    let guardar: HashSet<String> = i.cola.iter().map(|p| id(&p.clave)).chain(i.letras.iter().map(|p| id(&p.clave))).collect();
+    drop(i);
+    emitir(app, &t);
+    recortar(app, &guardar);
+}
+
+/// A song's lyrics: separated first if it is not in the cache, Whisper's model downloaded if it is not yet, then
+/// written by the pack. Whatever happens, it leaves the lyrics' list.
+fn letra_hecha<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, l: &PedidoLetra) {
+    let mut resultado = Ok(());
+    if !lista(app, &l.clave) {
+        let p = l.pedido();
+        let r = procesar(app, k, &p);
+        resultado = r.as_ref().map(|_| ()).map_err(|e| e.clone());
+        cancion_hecha(app, k, &p, r);
+    }
+    let resultado = resultado.and_then(|_| escribir_letra(app, k, l));
+    let mut i = k.interior.lock().unwrap();
+    i.actual = None;
+    let sigue = i.letras.iter().any(|p| p.clave == l.clave);
+    i.letras.retain(|p| p.clave != l.clave);
+    let t = match resultado {
+        Ok(()) => {
+            let mut t = Trabajo::nuevo(&l.clave, "lista");
+            t.progreso = 1.0;
+            t
+        }
+        Err(_) if !sigue => {
+            i.trabajos_letra.remove(&l.clave);
+            return;
+        }
+        Err(e) => {
+            log(app, &format!("letra de {} ({}): {e}", l.titulo, l.clave));
+            let mut t = Trabajo::nuevo(&l.clave, "error");
+            t.error = Some(e);
+            t
+        }
+    };
+    drop(i);
+    poner_letra(app, k, t);
 }
 
 fn log<R: Runtime>(app: &AppHandle<R>, linea: &str) {
@@ -439,8 +521,20 @@ fn log<R: Runtime>(app: &AppHandle<R>, linea: &str) {
 }
 
 fn poner<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, t: Trabajo) {
-    k.interior.lock().unwrap().trabajos.insert(t.clave.clone(), t.clone());
+    let mut i = k.interior.lock().unwrap();
+    i.trabajos.insert(t.clave.clone(), t.clone());
+    // a song separated for its lyrics: the lyrics panel follows it too
+    let letra = i.letras.iter().any(|l| l.clave == t.clave);
+    drop(i);
     emitir(app, &t);
+    if letra {
+        poner_letra(app, k, t);
+    }
+}
+
+fn poner_letra<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, t: Trabajo) {
+    k.interior.lock().unwrap().trabajos_letra.insert(t.clave.clone(), t.clone());
+    let _ = app.emit("karaoke-letra", &t);
 }
 
 /// One song: fetched, through the pack, into the cache. Ok: where it was separated (dml or cpu).
@@ -454,25 +548,15 @@ fn procesar<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, p: &Pedido) -> Result<S
     let parte = base.join(format!("{id}.part"));
     let _ = fs::remove_dir_all(&parte);
     let errores = fs::File::create(dir(app)?.join("ultimo.log")).map_err(|e| e.to_string())?;
-    let mut cmd = Command::new(&exe);
-    cmd.arg("procesar").arg(&entrada).arg(&parte)
-        .env("KARAOKE_PARENT_PID", std::process::id().to_string())
-        .env("PYTHONIOENCODING", "utf-8")
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(errores);
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
-    }
+    let mut cmd = comando(&exe, errores);
+    cmd.arg("procesar").arg(&entrada).arg(&parte);
     let mut hijo = cmd.spawn().map_err(|e| format!("no se pudo arrancar el paquete karaoke ({e})"))?;
     let salida = hijo.stdout.take().ok_or("sin salida")?;
     let hijo = Arc::new(Mutex::new(hijo));
     {
         let mut i = k.interior.lock().unwrap();
         // it may have left the queue while it was fetched
-        if !i.cola.iter().any(|q| q.clave == p.clave) {
+        if !quiere(&i, &p.clave) {
             let _ = hijo.lock().unwrap().kill();
         }
         i.actual = Some((p.clave.clone(), hijo.clone()));
@@ -511,6 +595,203 @@ fn procesar<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, p: &Pedido) -> Result<S
     let _ = fs::write(destino.join("clave"), p.clave.as_bytes());
     aprender_velocidad(app, &destino);
     Ok(dispositivo)
+}
+
+/// The pack, run hidden, tied to the app, its lines on stdout, its errors into `errores`.
+fn comando(exe: &Path, errores: fs::File) -> Command {
+    let mut cmd = Command::new(exe);
+    cmd.env("KARAOKE_PARENT_PID", std::process::id().to_string())
+        .env("PYTHONIOENCODING", "utf-8")
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(errores);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    cmd
+}
+
+// ---- the lyrics ----
+
+/// The Whisper model the installed pack works with (its karaoke.json: repo, revision, files), if it writes lyrics.
+fn whisper<R: Runtime>(app: &AppHandle<R>) -> Option<(String, String, Vec<String>)> {
+    let e = exe(app, &config(app))?;
+    let b = fs::read(e.with_file_name("_internal").join("karaoke.json")).ok()?;
+    let v: serde_json::Value = serde_json::from_slice(b.strip_prefix(b"\xef\xbb\xbf").unwrap_or(&b)).ok()?;
+    let w = &v["whisper"];
+    let ficheros = w["ficheros"].as_array()?.iter().filter_map(|f| f.as_str().map(String::from)).collect();
+    Some((w["repo"].as_str()?.to_string(), w["revision"].as_str()?.to_string(), ficheros))
+}
+
+fn whisper_dir<R: Runtime>(app: &AppHandle<R>, revision: &str) -> Result<PathBuf, String> {
+    Ok(dir(app)?.join("whisper").join(revision))
+}
+
+fn whisper_listo<R: Runtime>(app: &AppHandle<R>) -> bool {
+    whisper(app).is_some_and(|(_, rev, ficheros)| whisper_dir(app, &rev).is_ok_and(|d| ficheros.iter().all(|f| d.join(f).is_file())))
+}
+
+/// Whisper's model, downloaded the first time (each file into `.part`, renamed when whole; the other revisions go).
+fn bajar_whisper<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, clave: &str) -> Result<PathBuf, String> {
+    let (repo, rev, ficheros) = whisper(app).ok_or("el paquete karaoke instalado no escribe letras: hay que actualizarlo")?;
+    let d = whisper_dir(app, &rev)?;
+    if ficheros.iter().all(|f| d.join(f).is_file()) {
+        return Ok(d);
+    }
+    let _una = k.instalando.lock().unwrap();
+    fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let agente = ureq::AgentBuilder::new().timeout_connect(Duration::from_secs(15)).timeout_read(Duration::from_secs(60)).build();
+    for f in &ficheros {
+        let destino = d.join(f);
+        if destino.is_file() {
+            continue;
+        }
+        let url = format!("https://huggingface.co/{repo}/resolve/{rev}/{f}");
+        let res = agente.get(&url).set("User-Agent", "El-Reproductor").call().map_err(|e| format!("no se pudo descargar el modelo de las letras ({e})"))?;
+        let total: u64 = res.header("Content-Length").and_then(|v| v.parse().ok()).unwrap_or(0);
+        let parte = d.join(format!("{f}.part"));
+        let mut out = fs::File::create(&parte).map_err(|e| e.to_string())?;
+        let mut cuerpo = res.into_reader();
+        let mut buf = vec![0u8; 1 << 16];
+        let (mut hecho, mut dicho) = (0u64, std::time::Instant::now());
+        loop {
+            let n = std::io::Read::read(&mut cuerpo, &mut buf).map_err(|e| format!("la descarga del modelo se cortó ({e})"))?;
+            if n == 0 {
+                break;
+            }
+            out.write_all(&buf[..n]).map_err(|e| e.to_string())?;
+            hecho += n as u64;
+            // the big file is all of it: the others take a moment
+            if total > 10_000_000 && dicho.elapsed() > Duration::from_millis(300) {
+                let mut t = Trabajo::nuevo(clave, "modelo");
+                t.progreso = hecho as f32 / total as f32;
+                poner_letra(app, k, t);
+                dicho = std::time::Instant::now();
+            }
+            if !k.interior.lock().unwrap().letras.iter().any(|l| l.clave == clave) {
+                return Err("cancelada".into());
+            }
+        }
+        drop(out);
+        if total > 0 && hecho != total {
+            let _ = fs::remove_file(&parte);
+            return Err("la descarga del modelo llegó incompleta".into());
+        }
+        fs::rename(&parte, &destino).map_err(|e| e.to_string())?;
+    }
+    if let Ok(rd) = fs::read_dir(d.parent().unwrap_or(&d)) {
+        for e in rd.flatten().filter(|e| e.file_name() != rev.as_str()) {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
+    Ok(d)
+}
+
+/// The pack writes the lyrics of a song of the cache (its voice) into its folder (letra.json).
+fn escribir_letra<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, l: &PedidoLetra) -> Result<(), String> {
+    let modelo = bajar_whisper(app, k, &l.clave)?;
+    let exe = exe(app, &config(app)).ok_or("el paquete karaoke no está instalado")?;
+    let carpeta = canciones(app)?.join(id(&l.clave));
+    let _ = fs::remove_file(carpeta.join("letra.json"));
+    poner_letra(app, k, Trabajo::nuevo(&l.clave, "transcribiendo"));
+    let errores = fs::File::create(dir(app)?.join("ultimo.log")).map_err(|e| e.to_string())?;
+    let mut cmd = comando(&exe, errores);
+    cmd.arg("letra").arg(&carpeta).arg("--modelo").arg(&modelo);
+    if let Some(idioma) = l.idioma.as_deref().filter(|i| i.len() <= 5 && i.chars().all(|c| c.is_ascii_alphabetic())) {
+        cmd.arg("--idioma").arg(idioma);
+    }
+    let mut hijo = cmd.spawn().map_err(|e| format!("no se pudo arrancar el paquete karaoke ({e})"))?;
+    let salida = hijo.stdout.take().ok_or("sin salida")?;
+    let hijo = Arc::new(Mutex::new(hijo));
+    {
+        let mut i = k.interior.lock().unwrap();
+        if !i.letras.iter().any(|p| p.clave == l.clave) {
+            let _ = hijo.lock().unwrap().kill();
+        }
+        i.actual = Some((l.clave.clone(), hijo.clone()));
+    }
+    let mut fallo = None;
+    for linea in BufReader::new(salida).lines().map_while(Result::ok) {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&linea) else { continue };
+        if let Some(e) = v["error"].as_str() {
+            fallo = Some(e.to_string());
+            continue;
+        }
+        if v["fase"].as_str() == Some("transcribiendo") {
+            let mut t = Trabajo::nuevo(&l.clave, "transcribiendo");
+            t.progreso = v["progreso"].as_f64().unwrap_or(0.0) as f32;
+            poner_letra(app, k, t);
+        }
+    }
+    let estado = hijo.lock().unwrap().wait().map_err(|e| e.to_string())?;
+    if !estado.success() || !carpeta.join("letra.json").is_file() {
+        return Err(fallo.unwrap_or_else(|| format!("el paquete karaoke se cerró ({estado})")));
+    }
+    Ok(())
+}
+
+#[derive(Serialize)]
+pub struct EstadoLetras {
+    /// the pack installed writes lyrics (0.2.0 on)
+    puede: bool,
+    /// Whisper's model is already downloaded (if not, the first lyrics download it first: ~1.6 GB)
+    modelo: bool,
+}
+
+#[tauri::command]
+pub fn karaoke_letras_estado<R: Runtime>(app: AppHandle<R>) -> EstadoLetras {
+    EstadoLetras { puede: whisper(&app).is_some(), modelo: whisper_listo(&app) }
+}
+
+/// Write the lyrics of this song (the language, if chosen). Answers how it goes; then `karaoke-letra` events.
+#[tauri::command]
+pub fn karaoke_letra<R: Runtime>(app: AppHandle<R>, k: State<'_, Karaoke>, pedido: PedidoLetra) -> Trabajo {
+    let mut i = k.interior.lock().unwrap();
+    let clave = pedido.clave.clone();
+    if !i.letras.iter().any(|p| p.clave == clave) {
+        i.letras.push(pedido);
+    }
+    let t = match i.trabajos_letra.get(&clave) {
+        Some(t) if t.estado != "lista" && t.estado != "error" => t.clone(),
+        _ => Trabajo::nuevo(&clave, "pendiente"),
+    };
+    i.trabajos_letra.insert(clave, t.clone());
+    if !i.hilo {
+        i.hilo = true;
+        let app = app.clone();
+        std::thread::Builder::new().name("karaoke".into()).spawn(move || trabajar(app)).ok();
+    }
+    k.despertar.notify_all();
+    t
+}
+
+/// How the lyrics of this song go (none if they were never asked for since the app started).
+#[tauri::command]
+pub fn karaoke_letra_estado(k: State<'_, Karaoke>, clave: String) -> Option<Trabajo> {
+    k.interior.lock().unwrap().trabajos_letra.get(&clave).cloned()
+}
+
+/// Stop writing these lyrics (the separation, if it is what runs, also stops unless the karaoke's queue wants it).
+#[tauri::command]
+pub fn karaoke_letra_cancelar(k: State<'_, Karaoke>, clave: String) {
+    let mut i = k.interior.lock().unwrap();
+    i.letras.retain(|p| p.clave != clave);
+    i.trabajos_letra.remove(&clave);
+    let en_cola = i.cola.iter().any(|p| p.clave == clave);
+    if let Some((actual, hijo)) = &i.actual {
+        if actual == &clave && !en_cola {
+            let _ = hijo.lock().unwrap().kill();
+        }
+    }
+}
+
+/// The lyrics the pack wrote for this song (its letra.json), if they are there.
+#[tauri::command]
+pub fn karaoke_letra_resultado<R: Runtime>(app: AppHandle<R>, clave: String) -> Option<serde_json::Value> {
+    let f = canciones(&app).ok()?.join(id(&clave)).join("letra.json");
+    serde_json::from_slice(&fs::read(f).ok()?).ok()
 }
 
 /// How long it took against the song's length, into the running mean the page estimates waits with.

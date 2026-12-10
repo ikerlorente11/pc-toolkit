@@ -3,7 +3,7 @@
                     :engine="server ? null : engine" :offline="offline" :view="view" :navigate="navigate" music-root="Música"
                     :cloud-name="server ? server.connection.name || 'tu nube' : 'Windows'" :me="server ? me : undefined"
                     :where="server ? 'tu nube' : local ? 'este equipo' : undefined" :device-also="server || local ? engine.state.status?.music_dir : undefined"
-                    :open-fetch="openFetch" :mini="mini" :mini-window="miniWindow" :karaoke="karaoke" :karaoke-pantallas="pantallas">
+                    :open-fetch="openFetch" :mini="mini" :mini-window="miniWindow" :karaoke="karaoke" :karaoke-pantallas="pantallas" :letras="letras">
     <template #settings>
       <SettingsView :device="device" :engine="engine" :karaoke="karaoke" :libraries="remotes" :version="version" :server="server?.connection || null" :server-error="serverError" :saved="savedServer"
                     :connect="connectServer" :disconnect="disconnectServer" />
@@ -27,7 +27,7 @@ import { openUrl } from '@tauri-apps/plugin-opener'
 import { fetch as tauriFetch } from '@tauri-apps/plugin-http'
 import { addRoot, desktopDevice, mediaUrl, openFile } from './lib/device'
 import { desktopEngine } from './lib/engine'
-import { desktopKaraoke, desktopPantallas } from './lib/karaoke'
+import { desktopKaraoke, desktopLetras, desktopPantallas } from './lib/karaoke'
 import { startMedia } from './lib/media'
 import { desktopSystem } from './lib/system'
 import { desktopMini } from './lib/mini'
@@ -62,6 +62,8 @@ const device = new DeviceLibrary(withRemotes(desktopDevice(), remotes))
 const engine = new LocalEngine(desktopEngine())
 /** the karaoke's heavy work on this PC: each song of its queue separated and measured before it is sung */
 const karaoke = new KaraokeProcesado(desktopKaraoke())
+/** the lyrics written on this PC by the karaoke pack (and corrected by hand) */
+const letras = desktopLetras()
 /** its stage: on the TV in a window of its own when there is another screen, else over this window at full screen */
 const pantallas = desktopPantallas()
 /** El Reproductor's service and soundlift of the engine, once it runs (then the app shows El Reproductor's pages) */
