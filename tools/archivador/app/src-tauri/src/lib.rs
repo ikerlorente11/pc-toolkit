@@ -11,6 +11,7 @@ mod account;
 mod cloud;
 mod config;
 mod dav;
+mod panel;
 mod shell;
 mod status;
 mod sync;
@@ -161,7 +162,7 @@ fn overview(core: State<'_, Arc<Core>>) -> Overview {
     Overview { status: status::overall(&core), paused: core.transfers.paused.load(Ordering::Relaxed) }
 }
 
-fn show(app: &AppHandle) {
+pub fn show(app: &AppHandle) {
     if let Some(window) = app.get_webview_window("main") {
         let _ = window.unminimize();
         let _ = window.show();
@@ -180,7 +181,9 @@ fn hand_files(app: &AppHandle, files: Vec<String>) {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    let hidden = std::env::args().any(|a| a == "--hidden");
+    // (with the panel opened at start, no window to take its focus)
+    let hidden = std::env::args().any(|a| a == "--hidden" || a == "--panel")
+        || (cfg!(debug_assertions) && std::env::var("ARCHIVADOR_PANEL").as_deref() == Ok("1"));
     let first_files = shell::files_of(std::env::args());
     tauri::Builder::default()
         // a second launch (the Start menu, Send to, PC Toolkit) goes to the one already running
@@ -188,6 +191,8 @@ pub fn run() {
             let files = shell::files_of(argv.clone());
             if !files.is_empty() {
                 hand_files(app, files);
+            } else if argv.iter().any(|a| a == "--panel") {
+                panel::open_in_corner(app);
             } else if !argv.iter().any(|a| a == "--hidden") {
                 show(app);
             }
@@ -197,6 +202,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(updater::Updater::default())
+        .manage(panel::Times::default())
         .manage(shell::Launch(Mutex::new(first_files.clone())))
         .invoke_handler(tauri::generate_handler![
             account::account_get, account::account_connect, account::account_disconnect, account::account_set_lan,
@@ -207,7 +213,8 @@ pub fn run() {
             sync::pairs_get, sync::pair_add, sync::pair_update, sync::pair_remove, sync::pair_sync_now, sync::pair_confirm,
             shell::launch_files, shell::settings_send_to,
             settings_get, settings_set, set_autostart, overview,
-            updater::update_check, updater::update_install
+            updater::update_check, updater::update_install,
+            panel::panel_open, panel::panel_hide, panel::app_quit
         ])
         .setup(move |app| {
             let config_dir = app.path().app_config_dir().expect("the app's config folder");
@@ -222,6 +229,7 @@ pub fn run() {
                 sync: sync::Manager::new(&data_dir.join("sync.db")),
             });
             apply(&core, &settings);
+            core.transfers.load_history(data_dir.join("history.json"));
             app.manage(core.clone());
 
             // starts with Windows from the first run (not a development build: it would leave itself in the sign-in)
@@ -251,13 +259,18 @@ pub fn run() {
                     "quit" => app.exit(0),
                     _ => {}
                 })
-                .on_tray_icon_event(|tray, event| {
-                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                        show(tray.app_handle());
+                // a click: the panel by the clock; a double click: the whole window
+                .on_tray_icon_event(|tray, event| match event {
+                    TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, position, .. } => {
+                        panel::toggle(tray.app_handle(), position)
                     }
+                    TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => panel::double_click(tray.app_handle()),
+                    _ => {}
                 })
                 .build(app)?;
 
+            panel::create(app.handle())?;
+            panel::open_at_start(app.handle());
             transfers::start(core.clone());
             sync::start(core.clone());
             status::changed(&core);
@@ -267,18 +280,24 @@ pub fn run() {
             }
             Ok(())
         })
-        .on_window_event(|window, event| {
+        .on_window_event(|window, event| match event {
             // closing the window leaves El Archivador in the tray, still syncing
-            if let WindowEvent::CloseRequested { api, .. } = event {
+            WindowEvent::CloseRequested { api, .. } => {
                 api.prevent_close();
                 let _ = window.hide();
             }
+            // the panel goes as soon as something else is clicked
+            WindowEvent::Focused(false) if window.label() == panel::LABEL && !panel::pinned() => panel::hide(window.app_handle()),
+            _ => {}
         })
         .build(tauri::generate_context!())
         .expect("error while running El Archivador")
         .run(|app, event| {
             // a new version downloaded and not installed yet installs on closing (see updater.rs)
             if let tauri::RunEvent::Exit = event {
+                if let Some(core) = app.try_state::<Arc<Core>>() {
+                    core.transfers.save_history(true);
+                }
                 updater::on_exit(app);
             }
         });

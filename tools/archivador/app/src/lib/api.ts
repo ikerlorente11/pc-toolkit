@@ -78,6 +78,10 @@ export const api = {
   saveSettings: (s: { parallel: number; limitUp: number; limitDown: number; notify: boolean; downloadDir: string | null }) => invoke<void>('settings_set', s),
   autostart: (on: boolean) => invoke<void>('set_autostart', { on }),
   overview: () => invoke<{ status: Overall; paused: boolean }>('overview'),
+
+  openApp: (view?: string) => invoke<void>('panel_open', { view: view ?? null }),
+  hidePanel: () => invoke<void>('panel_hide'),
+  quit: () => invoke<void>('app_quit'),
 }
 
 // ---- formatting ----

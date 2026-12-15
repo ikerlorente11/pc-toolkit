@@ -17,7 +17,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::State as TauriState;
 
 use crate::dav::{self, Cond, Conn, DavError, Written};
@@ -29,14 +29,14 @@ const WORKERS: usize = 8;
 /// Finished transfers kept in the list.
 const KEEP_FINISHED: usize = 300;
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     Upload,
     Download,
 }
 
-#[derive(Debug, Clone, Copy, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Queued,
@@ -117,8 +117,8 @@ struct Item {
     last: (u64, Instant),
 }
 
-/// What the window shows of each one.
-#[derive(Serialize, Clone)]
+/// What the window shows of each one (the finished ones are also what is kept of them between runs: history.json).
+#[derive(Serialize, Deserialize, Clone)]
 pub struct View {
     id: u64,
     kind: Kind,
@@ -193,6 +193,10 @@ pub struct Transfers {
     pub down: Limiter,
     parallel: AtomicU64,
     dirty: AtomicBool,
+    /// where the finished ones are kept between runs, and whether that changed since it was written
+    history: Mutex<Option<PathBuf>>,
+    history_dirty: AtomicBool,
+    history_saved: Mutex<Option<Instant>>,
 }
 
 #[derive(Default)]
@@ -201,7 +205,12 @@ struct Inner {
     order: VecDeque<u64>,
     map: HashMap<u64, Item>,
     running: usize,
+    /// finished in an earlier run of the app (newest first): only to be seen
+    past: Vec<View>,
 }
+
+/// How many finished ones are kept between runs.
+const KEEP_HISTORY: usize = 150;
 
 impl Transfers {
     pub fn new() -> Self {
@@ -213,6 +222,50 @@ impl Transfers {
             down: Limiter::new(),
             parallel: AtomicU64::new(3),
             dirty: AtomicBool::new(true),
+            history: Mutex::new(None),
+            history_dirty: AtomicBool::new(false),
+            history_saved: Mutex::new(None),
+        }
+    }
+
+    /// What finished in earlier runs (the panel and the window show «what came and went» since before), and where to
+    /// keep it from now on.
+    pub fn load_history(&self, path: PathBuf) {
+        let past: Vec<View> = std::fs::read(&path).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let mut inner = self.items.lock().unwrap();
+        for mut v in past.into_iter().take(KEEP_HISTORY) {
+            inner.next += 1;
+            v.id = inner.next;
+            v.speed = 0.0;
+            inner.past.push(v);
+        }
+        drop(inner);
+        *self.history.lock().unwrap() = Some(path);
+        self.dirty.store(true, Ordering::Relaxed);
+    }
+
+    /// Writes the finished ones down, if they changed (from the thread that tells the window: at most every 5 s, or
+    /// at once with `now`).
+    pub fn save_history(&self, now: bool) {
+        if !self.history_dirty.load(Ordering::Relaxed) {
+            return;
+        }
+        {
+            let mut saved = self.history_saved.lock().unwrap();
+            if !now && saved.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+                return;
+            }
+            *saved = Some(Instant::now());
+        }
+        self.history_dirty.store(false, Ordering::Relaxed);
+        let Some(path) = self.history.lock().unwrap().clone() else { return };
+        let snap = self.snapshot();
+        let finished: Vec<&View> = snap.items.iter().filter(|v| matches!(v.status, Status::Done | Status::Failed | Status::Cancelled)).take(KEEP_HISTORY).collect();
+        if let Ok(bytes) = serde_json::to_vec(&finished) {
+            let tmp = path.with_extension("json.tmp");
+            if std::fs::write(&tmp, bytes).is_ok() {
+                let _ = std::fs::rename(&tmp, &path);
+            }
         }
     }
 
@@ -343,6 +396,7 @@ impl Transfers {
         drop(inner);
         self.prune();
         self.dirty.store(true, Ordering::Relaxed);
+        self.history_dirty.store(true, Ordering::Relaxed);
         self.wake.notify_all();
     }
 
@@ -441,10 +495,12 @@ impl Transfers {
     pub fn clear(&self) {
         let mut inner = self.items.lock().unwrap();
         inner.map.retain(|_, i| !matches!(i.status, Status::Done | Status::Cancelled | Status::Failed) || i.job.reply.is_some());
+        inner.past.clear();
         let Inner { order, map, .. } = &mut *inner;
         order.retain(|id| map.contains_key(id));
         drop(inner);
         self.dirty.store(true, Ordering::Relaxed);
+        self.history_dirty.store(true, Ordering::Relaxed);
     }
 
     pub fn snapshot(&self) -> Snapshot {
@@ -510,6 +566,7 @@ impl Transfers {
         // the running ones first; a long queue is not sent whole every half second
         active.sort_by_key(|v| match v.status { Status::Running => 0, Status::Queued => 1, _ => 2 });
         active.truncate(200);
+        finished.extend(inner.past.iter().cloned());
         finished.sort_by_key(|v| std::cmp::Reverse(v.finished.unwrap_or(0)));
         finished.truncate(150);
         snap.items = active;
@@ -547,6 +604,7 @@ pub fn start(core: Arc<Core>) {
         loop {
             std::thread::sleep(Duration::from_millis(500));
             let t = &core.transfers;
+            t.save_history(false);
             let moving = t.items.lock().unwrap().running > 0;
             if t.dirty.swap(false, Ordering::Relaxed) || moving {
                 quiet = 0;
@@ -845,6 +903,31 @@ pub fn transfers_cancel_all(core: TauriState<'_, Arc<Core>>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn history_comes_back_and_goes_with_clear() {
+        let dir = std::env::temp_dir().join(format!("archivador-history-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("history.json");
+        fs::write(&path, r#"[{"id":7,"kind":"download","name":"canción.mp3","local":"C:\\x\\canción.mp3","space":"s","remote":"/canción.mp3",
+            "size":10,"done":10,"status":"done","error":null,"pair":null,"speed":3.0,"finished":1700000000}]"#).unwrap();
+        let t = Transfers::new();
+        t.load_history(path.clone());
+        let snap = t.snapshot();
+        assert_eq!(snap.items.len(), 1);
+        assert_eq!(snap.items[0].name, "canción.mp3");
+        assert_eq!(snap.items[0].speed, 0.0);
+        // written again as it is, and gone with «clear»
+        t.history_dirty.store(true, Ordering::Relaxed);
+        t.save_history(true);
+        let again: Vec<View> = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert_eq!(again.len(), 1);
+        t.clear();
+        t.save_history(true);
+        assert!(t.snapshot().items.is_empty());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "[]");
+        let _ = fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn free_names() {

@@ -51,6 +51,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { getCurrentWebview } from '@tauri-apps/api/webview'
+import { listen } from '@tauri-apps/api/event'
 import Icon from './components/Icon.vue'
 import FolderPicker from './components/FolderPicker.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
@@ -102,6 +103,8 @@ async function sendTo(v: { space: string; path: string }) {
 
 onMounted(async () => {
   await start()
+  // from the tray's panel: «Ajustes», «Ver todas»…
+  await listen<string>('goto', (e) => { if (views.some((v) => v.id === e.payload)) view.value = e.payload as View })
   // files and folders dragged from Explorer: into the folder on screen (Nube), or else the window asks where
   await getCurrentWebview().onDragDropEvent(async (e) => {
     const p = e.payload

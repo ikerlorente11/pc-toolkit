@@ -57,6 +57,7 @@
 
     <div class="card group" v-if="s">
       <h2>Windows</h2>
+      <p class="muted">En la bandeja (junto al reloj): <strong>un clic</strong> en el icono de El Archivador abre el panel con cómo va todo; <strong>doble clic</strong>, esta ventana. Con el botón derecho, pausar o salir.</p>
       <p v-if="s.managed" class="muted">Se inicia con Windows desde PC Toolkit (la herramienta El Archivador), en la bandeja, sincronizando.</p>
       <label v-else class="toggle"><input type="checkbox" v-model="s.autostart" @change="api.autostart(s!.autostart)" /> <span>Iniciar con Windows <small class="muted">(en la bandeja, sincronizando)</small></span></label>
       <label class="toggle"><input type="checkbox" v-model="s.send_to" @change="api.sendTo(s!.send_to)" /> <span>«El Archivador» en el menú <em>Enviar a</em> del Explorador</span></label>

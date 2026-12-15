@@ -37,14 +37,15 @@ function soon() {
   overallTimer = setTimeout(refreshOverall, 150)
 }
 
-export async function start() {
+/** Listens to Rust and loads what there is. The panel leaves the files the app was opened with to the window. */
+export async function start(panel = false) {
   await listen<Snapshot>('transfers', (e) => { store.transfers = e.payload; store.paused = e.payload.paused; soon() })
   await listen<Pair[]>('pairs', (e) => { store.pairs = e.payload; soon() })
   await listen<AccountView>('account', (e) => { store.account = e.payload; soon() })
   await listen<string>('notice', (e) => toast(e.payload, true))
-  await listen<string[]>('send', (e) => { store.sending = e.payload })
+  if (!panel) await listen<string[]>('send', (e) => { store.sending = e.payload })
   await listen<boolean>('paused', (e) => { store.paused = e.payload; soon() })
-  const [account, transfers, pairs, launch] = await Promise.all([api.account(), api.transfers(), api.pairs(), api.launchFiles()])
+  const [account, transfers, pairs, launch] = await Promise.all([api.account(), api.transfers(), api.pairs(), panel ? [] : api.launchFiles()])
   store.account = account
   store.transfers = transfers
   store.pairs = pairs

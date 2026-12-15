@@ -28,7 +28,7 @@ piden permisos de administrador, una vez.
 | **La Estantería** | Lector de cómics, manga y libros (cbz, cbr, cb7, pdf, djvu, epub, mobi, fb2…) de tus carpetas, de catálogos y de bibliotecas ([tu Archivador](https://github.com/ikerlorente11/estanteria), OPDS, Komga, Kavita, WebDAV, Suwayomi), con el progreso, notas y marcadores sincronizados con la web y el móvil. **Ctrl + Alt + L** la abre; los cómics y libros del Explorador se abren con ella. |
 | **El Puntero** | Usa el móvil como ratón y teclado del PC por la wifi, con la [app de Android](https://github.com/ikerlorente11/puntero): touchpad con gestos, botones de ratón, modo aire (mueves el puntero girando el móvil), teclado en directo con dictado, multimedia y volumen, presentaciones, ventanas y apps, webs y apagar o bloquear el PC. Se empareja con un QR y va cifrado. |
 | **El Reproductor** | Reproductor de música: la de tus carpetas, con letras sincronizadas, listas y las teclas multimedia, y cualquier canción, disco o artista del catálogo sin descargarlo (suena desde YouTube Music). Con su motor de descargas (se instala desde la app) busca artistas, discos y canciones aunque no los tengas y los baja a tu PC; sigue a tus artistas y lo nuevo llega solo. Conectado a [tu Archivador](https://github.com/ikerlorente11/reproductor), toda la música de tu nube, sin conexión, historial y «seguir escuchando» entre dispositivos. También Navidrome/Subsonic y Jellyfin. Mini reproductor siempre encima (una tarjeta o una barra, donde la pongas), lo que más escuchas en el inicio y la información de cada canción. Todas las canciones igual de fuertes y sin silencios, ecualizador de 10 bandas, volumen extra y elegir la salida; temporizador para dormir, radio al acabar la cola y seguir sonando en la bandeja al cerrar. **Ctrl + Alt + M** lo abre. |
-| **El Archivador** | App de escritorio de tu nube ([El Archivador](https://github.com/ikerlorente11/el_archivador)), como la de MEGA: sube y baja archivos y carpetas rápido (arrastrándolos a la ventana o con **Enviar a › El Archivador**), con una cola que se pausa y reanuda lo que se cortó, y mantiene sincronizadas entre tus PC y la nube las carpetas que elijas (en los dos sentidos, solo subir o solo bajar). En casa va por la red local. Enlaces públicos con contraseña. |
+| **El Archivador** | App de escritorio de tu nube ([El Archivador](https://github.com/ikerlorente11/el_archivador)), como la de MEGA: sube y baja archivos y carpetas rápido (arrastrándolos a la ventana o con **Enviar a › El Archivador**), con una cola que se pausa y reanuda lo que se cortó, y mantiene sincronizadas entre tus PC y la nube las carpetas que elijas (en los dos sentidos, solo subir o solo bajar). En casa va por la red local. Enlaces públicos con contraseña. Un clic en su icono de la bandeja abre un panel con cómo va todo, lo último que se ha subido y bajado y el almacenamiento. |
 | **Keyboard Sound** | Reproduce un sonido al pulsar cada tecla. Varios sonidos, volumen propio (sin tocar el del sistema), campo de prueba y opción de iniciar con Windows. |
 | **LocalSend** | Pasa archivos entre el PC, el móvil y otros ordenadores de la red local, sin cuenta ni Internet, con [LocalSend](https://localsend.org). Lo deja en la bandeja para recibir y lo añade al menú **Enviar a** del Explorador. |
 | **Sonidos de dispositivos** | Cambia los sonidos de Windows al conectar y desconectar un dispositivo (USB...) por otros de una biblioteca: espada, Discord, Windows XP, globo, memes... Al desactivarla vuelven los de Windows. |
@@ -309,6 +309,21 @@ En su página de ajustes:
 - App de escritorio propia (`tools/archivador/app`, Tauri 2 + Vue) para la nube de
   [El Archivador](https://github.com/ikerlorente11/el_archivador) (OpenCloud), con el aspecto Fresco de su web. Vive en
   la bandeja; el icono lleva un punto de color si sincroniza, está en pausa o algo necesita atención.
+- **Panel de la bandeja** (`src-tauri/src/panel.rs`, `src/Panel.vue`), como el de MEGA:
+  - Un clic en el icono lo abre en la esquina de la barra de tareas; se cierra al pinchar fuera o con Esc. Doble clic
+    abre la ventana completa, y el botón derecho da el menú (pausar, salir).
+  - Enseña cómo va todo («Al día», «Subiendo 2 · 8 MB/s», cuánto queda) y avisa si una carpeta necesita que la mires
+    (borrados por confirmar, detenida, conflictos).
+  - **Actividad**: lo que se está subiendo y bajando, con su progreso, y lo último terminado. Un clic en algo terminado
+    lo enseña en su carpeta.
+  - **Carpetas**: las sincronizadas, con su estado y un botón para sincronizar ya. Abajo, el almacenamiento usado del
+    espacio personal.
+  - Es una segunda ventana de la misma página, creada oculta al arrancar para que salga al momento.
+    `el-archivador.exe --panel` también lo abre. En desarrollo, `ARCHIVADOR_PANEL=1` lo abre al arrancar y no lo
+    cierra al perder el foco (para verlo mientras se usa el PC).
+- **Historial**: las 150 últimas transferencias terminadas se guardan en
+  `%LOCALAPPDATA%\com.ikerlorente11.archivador\history.json`, así que el panel y la ventana las siguen enseñando
+  después de reiniciar (lo que quedaba en cola sin terminar no se guarda: las carpetas sincronizadas lo rehacen solas).
 - **Cuenta**: dirección, usuario y contraseña. Con la contraseña la app se crea una contraseña de aplicación
   («El Archivador · <PC>», un año) y solo guarda esa, en el almacén de credenciales de Windows (servicio «El
   Archivador»). **Dirección en casa** opcional (`http://192.168.1.202:8040`): si responde, las transferencias van por
@@ -321,8 +336,8 @@ En su página de ajustes:
     donde se cortó.
   - Lo que se baja se escribe en `nombre.~archivador` (oculto), se reanuda con rangos y se renombra al acabar, con su
     fecha.
-  - Pausar, reanudar y cancelar cada una o todas, y reintentar las fallidas. La cola de lo que subes y bajas a mano
-    no se guarda al cerrar la app (la de las carpetas sincronizadas se rehace sola).
+  - Pausar, reanudar y cancelar cada una o todas, y reintentar las fallidas. Lo que subes y bajas a mano y no terminó
+    no se reanuda al volver a abrir la app (la cola de las carpetas sincronizadas se rehace sola).
 - **Enviar a**: un acceso directo en `SendTo` (Ajustes › Windows) abre la app con los archivos y pregunta a qué
   carpeta de la nube van. Lo mismo al soltar archivos en la ventana fuera de la vista Nube.
 - **Carpetas sincronizadas** (`src-tauri/src/sync/`): parejas carpeta del PC ↔ carpeta de la nube, cada una en su
