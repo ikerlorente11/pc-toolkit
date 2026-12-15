@@ -1,0 +1,11 @@
+﻿{
+  "id": "filee",
+  "name": "Filee",
+  "icon": "E8AB",
+  "summary": "Convierte archivos al momento",
+  "category": "Escritorio",
+  "description": "Convierte archivos a otro formato sin salir del Explorador y sin subirlos a ningún sitio, con Filee (más de 250 formatos: imágenes, PDF, Word, Excel, PowerPoint, vídeo, audio, libros electrónicos, comprimidos...). Mantén Ctrl mientras arrastras archivos y elige el formato en el círculo que sale junto al ratón, o clic derecho › Convertir con Filee. También vigila carpetas para convertir solo lo que entra y trae el comando filee para la terminal. Activada, Filee se queda en la bandeja al iniciar sesión; desactivada, se cierra y deja de arrancar solo. Si Filee no está instalado, descarga su última versión de GitHub (github.com/KnifeLemon/Filee), comprueba que es la publicada y lo instala; luego se actualiza solo.",
+  "installNote": "Descarga Filee de GitHub y lo instala para el usuario actual, sin permisos de administrador.",
+  "task": "PcToolkitFilee",
+  "log": "Filee.log"
+}

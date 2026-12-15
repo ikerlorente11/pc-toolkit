@@ -8,7 +8,7 @@ configurarlas, instalarlas o quitarlas.
 
 Funciona en Windows 10/11, **sin permisos de administrador** y sin instalar nada
 aparte de PowerShell, que ya viene con Windows. Las herramientas que integran programas de
-otros (**Everything**, **LocalSend**, **rustyfiles**, **Arke**, **Files**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
+otros (**Everything**, **LocalSend**, **rustyfiles**, **Arke**, **Files**, **Filee**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
 ellas, solo Everything (para su servicio de indexado) y el Monitor (para la temperatura de la CPU y los FPS)
 piden permisos de administrador, una vez.
 
@@ -20,6 +20,7 @@ piden permisos de administrador, una vez.
 | **Jarvis** | Asistente de voz con [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): pulsa **Ctrl + Alt + J**, habla y te responde en voz alta en castellano, con una voz local gratuita o una de [ElevenLabs](https://elevenlabs.io). Entiende y piensa en tu PC (Whisper + Ollama). |
 | **Barra de tareas** | Configura posición, ocultación automática, alineación y tamaño de los iconos, búsqueda y pantallas de la barra de tareas, con un perfil independiente para Escritorio remoto. Botón y atajo (**Ctrl + Alt + B**) para restablecerla cuando la ocultación automática deja de responder. |
 | **Exploradores: rustyfiles, Arke y Files** | Sustituyen al Explorador de Windows por uno más rápido o más cómodo: [rustyfiles](https://github.com/gelenmedya/rustyfiles) y [Arke](https://github.com/Koimsurai/Arke) (hechos en Rust, nunca se quedan esperando al disco) o [Files](https://files.community). Activar uno hace que las carpetas y **Win + E** se abran en él; solo puede haber uno activo, y al desactivarlo todo vuelve al Explorador. |
+| **Filee** | Convierte archivos a otro formato sin salir del Explorador y sin subirlos a ningún sitio, con [Filee](https://github.com/KnifeLemon/Filee) (más de 250 formatos): **Ctrl + arrastrar** y eliges el formato en el círculo que sale junto al ratón, o clic derecho › Convertir con Filee. Carpetas vigiladas y comando `filee` para la terminal. |
 | **Everything** | Con **Ctrl + Alt + F** abre una ventana para buscar cualquier archivo o carpeta del PC por su nombre al instante, con el índice de [Everything](https://www.voidtools.com) (voidtools). Abre el resultado, su carpeta o copia su ruta sin tocar el ratón. |
 | **Juegos** | Al abrir cada juego de la lista, desactiva el HDR de su pantalla mientras está abierto (los juegos sin HDR se ven lavados con él) y lo pone en ventana sin bordes ocupando justo la pantalla elegida: se ve como en pantalla completa, pero no se minimiza al pasar a otra pantalla. |
 | **Modo juegos** | Los emuladores (KytyPS5...) van mucho más lentos con el hipervisor de Windows (Hyper-V/VBS), que WSL2 y Docker necesitan. Crea una entrada de arranque sin hipervisor ni VBS: se cambia de modo desde su tarjeta o desde el aviso que sale al abrir un emulador (y al abrir Docker o WSL en modo juegos, ofrece volver). El modo se mantiene en cada reinicio hasta que lo cambies. Pide administrador una sola vez, al instalarla. |
@@ -419,6 +420,22 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
 - **Files** se instala con winget (paquete MSIX, para el usuario) y se actualiza desde PC Toolkit. La herramienta
   hace lo mismo que su interruptor de Configuración › Avanzado (copia su lanzador a `%LOCALAPPDATA%\Files`), pero solo
   para tu usuario y sin pedir administrador.
+
+### Filee
+
+- Activada, **Filee se queda en la bandeja** y arranca al iniciar sesión (su propia entrada `Filee` de la clave
+  Run, la que enciende su opción `--start-with-windows=on`; sale en Aplicaciones de arranque). Hace falta para el
+  círculo de formatos al arrastrar con **Ctrl** y para las carpetas vigiladas.
+- **Convertir** (portada) o **Convertir archivos...** (ajustes): eliges los archivos y sale el círculo de formatos.
+  **Clic derecho › Convertir con Filee** (en Windows 11, en «Mostrar más opciones»; el menú principal se enciende en
+  Filee › Ajustes › General y pide administrador una vez) y **Enviar a** funcionan aunque no esté en la bandeja.
+- Al instalarla, si Filee no está, descarga su última versión estable de GitHub, comprueba el SHA-256 publicado y la
+  instala **para el usuario actual, sin permisos de administrador** (`/CURRENTUSER`), con el menú contextual y el
+  comando `filee` en el PATH, sin acceso en el escritorio. Está firmado y **se actualiza solo**.
+- Vídeo, audio, Office antiguo y libros electrónicos necesitan motores (FFmpeg, LibreOffice, calibre...) que Filee
+  descarga cuando hacen falta; la primera vez que arranca pregunta cuáles quieres.
+- Al desactivarla, Filee se cierra (`--quit`) y deja de arrancar solo; sigue instalado y su menú contextual sigue
+  ahí. Desinstalar la herramienta no desinstala Filee.
 
 ### Sonidos de dispositivos
 
