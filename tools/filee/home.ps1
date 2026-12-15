@@ -1,4 +1,5 @@
 ﻿# home.ps1 - Bloque de Filee en la portada del gestor: si está en la bandeja y botones Convertir y Abrir.
+# Los botones llevan algo menos de relleno que los demás para que los dos quepan en una línea en la cuadrícula.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 
@@ -12,14 +13,14 @@ $row = New-Ui @'
     <TextBlock x:Name="Name" FontSize="12.5" Foreground="{StaticResource TextBrush}" TextTrimming="CharacterEllipsis"/>
     <TextBlock x:Name="Info" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
   </StackPanel>
-  <Button x:Name="Convert" Grid.Column="1" Style="{StaticResource SubtleButton}" Padding="8,4" VerticalAlignment="Center"
+  <Button x:Name="Convert" Grid.Column="1" Style="{StaticResource SubtleButton}" Padding="6,4" VerticalAlignment="Center"
           AutomationProperties.Name="Convertir archivos con Filee" ToolTip="Elegir archivos y convertirlos">
     <StackPanel Orientation="Horizontal">
       <TextBlock Style="{StaticResource Icon}" Text="&#xE8AB;" FontSize="12"/>
       <TextBlock Text="Convertir" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
     </StackPanel>
   </Button>
-  <Button x:Name="Open" Grid.Column="2" Style="{StaticResource SubtleButton}" Padding="8,4" Margin="6,0,0,0" VerticalAlignment="Center"
+  <Button x:Name="Open" Grid.Column="2" Style="{StaticResource SubtleButton}" Padding="6,4" Margin="6,0,0,0" VerticalAlignment="Center"
           AutomationProperties.Name="Abrir Filee" ToolTip="Abrir Filee">
     <StackPanel Orientation="Horizontal">
       <TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" FontSize="12"/>

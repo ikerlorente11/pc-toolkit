@@ -729,7 +729,8 @@ function ConvertTo-TileBlock($Block) {
     $children = @($Block.Children)
     $Block.Children.Clear()
     $stack = New-Ui '<StackPanel Margin="0,8,0,0"/>'
-    $buttons = New-Ui '<WrapPanel Margin="-2,6,0,0"/>'
+    # 6 px entre botones y entre filas si no caben en una; el margen negativo se come el sobrante del último
+    $buttons = New-Ui '<WrapPanel Margin="0,6,-6,-6"/>'
     foreach ($c in $children) {
         if ([Windows.Controls.Grid]::GetColumn($c) -eq 0) {
             $c.Margin = '0'
@@ -738,7 +739,7 @@ function ConvertTo-TileBlock($Block) {
             }
             [void]$stack.Children.Insert(0, $c)
         } else {
-            $c.Margin = '2,0,4,0'
+            $c.Margin = '0,0,6,6'
             $c.HorizontalAlignment = 'Left'
             [void]$buttons.Children.Add($c)
         }
