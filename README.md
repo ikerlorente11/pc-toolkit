@@ -8,7 +8,7 @@ configurarlas, instalarlas o quitarlas.
 
 Funciona en Windows 10/11, **sin permisos de administrador** y sin instalar nada
 aparte de PowerShell, que ya viene con Windows. Las herramientas que integran programas de
-otros (**Everything**, **LocalSend**, **rustyfiles**, **Arke**, **Files**, **Filee**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
+otros (**Everything**, **LocalSend**, **rustyfiles**, **Arke**, **Filee**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
 ellas, solo Everything (para su servicio de indexado) y el Monitor (para la temperatura de la CPU y los FPS)
 piden permisos de administrador, una vez.
 
@@ -19,7 +19,7 @@ piden permisos de administrador, una vez.
 | **Audio AutoSwitch** | Cambia la salida de audio al conectar un dispositivo (auriculares Bluetooth, USB...) y vuelve al anterior disponible al desconectarlo. Cambio rápido desde el panel o con **Ctrl + Alt + A**. |
 | **Jarvis** | Asistente de voz con [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): pulsa **Ctrl + Alt + J**, habla y te responde en voz alta en castellano, con una voz local gratuita o una de [ElevenLabs](https://elevenlabs.io). Entiende y piensa en tu PC (Whisper + Ollama). |
 | **Barra de tareas** | Configura posición, ocultación automática, alineación y tamaño de los iconos, búsqueda y pantallas de la barra de tareas, con un perfil independiente para Escritorio remoto. Botón y atajo (**Ctrl + Alt + B**) para restablecerla cuando la ocultación automática deja de responder. |
-| **Exploradores: rustyfiles, Arke y Files** | Sustituyen al Explorador de Windows por uno más rápido o más cómodo: [rustyfiles](https://github.com/gelenmedya/rustyfiles) y [Arke](https://github.com/Koimsurai/Arke) (hechos en Rust, nunca se quedan esperando al disco) o [Files](https://files.community). Activar uno hace que las carpetas y **Win + E** se abran en él; solo puede haber uno activo, y al desactivarlo todo vuelve al Explorador. |
+| **Exploradores: rustyfiles y Arke** | Sustituyen al Explorador de Windows por uno mucho más rápido: [rustyfiles](https://github.com/gelenmedya/rustyfiles) o [Arke](https://github.com/Koimsurai/Arke), hechos en Rust, que nunca se quedan esperando al disco. Activar uno hace que las carpetas y **Win + E** se abran en él; solo puede haber uno activo, y al desactivarlo todo vuelve al Explorador. |
 | **Filee** | Convierte archivos a otro formato sin salir del Explorador y sin subirlos a ningún sitio, con [Filee](https://github.com/KnifeLemon/Filee) (más de 250 formatos): **Ctrl + arrastrar** y eliges el formato en el círculo que sale junto al ratón, o clic derecho › Convertir con Filee. Carpetas vigiladas y comando `filee` para la terminal. |
 | **Everything** | Con **Ctrl + Alt + F** abre una ventana para buscar cualquier archivo o carpeta del PC por su nombre al instante, con el índice de [Everything](https://www.voidtools.com) (voidtools). Abre el resultado, su carpeta o copia su ruta sin tocar el ratón. |
 | **Juegos** | Al abrir cada juego de la lista, desactiva el HDR de su pantalla mientras está abierto (los juegos sin HDR se ven lavados con él) y lo pone en ventana sin bordes ocupando justo la pantalla elegida: se ve como en pantalla completa, pero no se minimiza al pasar a otra pantalla. |
@@ -101,7 +101,7 @@ En **Ajustes → Aplicaciones de arranque** se elige qué se abre solo al inicia
 ### Actualizaciones
 
 PC Toolkit y los programas que instalan algunas herramientas (**La Estantería**, **El Puntero**, **El Reproductor**,
-**LocalSend**, **Everything** y **Files**) se actualizan cada uno por su lado, sin reinstalar nada (rustyfiles y Arke
+**LocalSend** y **Everything**) se actualizan cada uno por su lado, sin reinstalar nada (rustyfiles, Arke y Filee
 se actualizan solos, sin pasar por PC Toolkit):
 
 - El gestor busca versiones nuevas en segundo plano, sin congelar el panel: un minuto y medio después de
@@ -396,11 +396,11 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
   (también en automático); con su ventana abierta, la actualización automática espera a que la cierres. Si winget
   todavía no tiene la versión recién publicada, se vuelve a intentar en la siguiente revisión.
 
-### Exploradores: rustyfiles, Arke y Files
+### Exploradores: rustyfiles y Arke
 
-- Son tres herramientas, una por explorador, para probarlos y quedarte con el que quieras. **Solo puede haber uno
-  activo**: al activar uno, los otros se desactivan solos (`"exclusive": "explorador"` en su `tool.json`) y le
-  devuelven las carpetas.
+- Son dos herramientas, una por explorador, para probarlos y quedarte con el que quieras. **Solo puede haber uno
+  activo**: al activar uno, el otro se desactiva solo (`"exclusive": "explorador"` en su `tool.json`) y le
+  devuelve las carpetas.
 - **Activado**, las carpetas (también el «Mostrar en carpeta» de otros programas) y **Win + E** se abren en ese
   explorador. Se hace solo para tu usuario (`HKCU\Software\Classes`: `Folder\shell\open`, `Folder\shell\explore` y el
   `CLSID` de Win + E), sin permisos de administrador. **Desactivado** o desinstalado, todo vuelve al Explorador de
@@ -417,9 +417,6 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
   `%APPDATA%\Arke\settings.json`) y `arke --restore-explorer` para devolverlo todo. Activado, se queda en segundo
   plano al iniciar sesión (se puede quitar en Aplicaciones de arranque). Al desactivarlo se cierra con sus
   ventanas: si siguiera abierto, volvería a quedarse con las carpetas.
-- **Files** se instala con winget (paquete MSIX, para el usuario) y se actualiza desde PC Toolkit. La herramienta
-  hace lo mismo que su interruptor de Configuración › Avanzado (copia su lanzador a `%LOCALAPPDATA%\Files`), pero solo
-  para tu usuario y sin pedir administrador.
 
 ### Filee
 

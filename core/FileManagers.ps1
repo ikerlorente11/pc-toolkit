@@ -1,4 +1,4 @@
-﻿# FileManagers.ps1 - Lo común a las herramientas de exploradores de archivos (rustyfiles, Arke y Files, con
+﻿# FileManagers.ps1 - Lo común a las herramientas de exploradores de archivos (rustyfiles y Arke, con
 # "exclusive": "explorador" en su tool.json): quién abre ahora las carpetas y Win+E, las órdenes de
 # HKCU\Software\Classes con las que un explorador se queda con ellas y la descarga de instaladores de GitHub
 # comprobando su SHA-256. Lo cargan con "." los common.ps1 de esas herramientas. Funciones "script:" para que
@@ -28,12 +28,10 @@ function script:Get-ClassCommand([string]$Sub) {
     } finally { $k.Close() }
 }
 
-# -Expand: REG_EXPAND_SZ (con %LOCALAPPDATA% y demás, como lo escribe Files)
-function script:Set-ClassCommand([string]$Sub, [string]$Command, [switch]$Expand) {
+function script:Set-ClassCommand([string]$Sub, [string]$Command) {
     $k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey("Software\Classes\$Sub\command")
     try {
-        $kind = if ($Expand) { [Microsoft.Win32.RegistryValueKind]::ExpandString } else { [Microsoft.Win32.RegistryValueKind]::String }
-        $k.SetValue('', $Command, $kind)
+        $k.SetValue('', $Command, [Microsoft.Win32.RegistryValueKind]::String)
         $k.SetValue('DelegateExecute', '', [Microsoft.Win32.RegistryValueKind]::String)
     } finally { $k.Close() }
 }
@@ -57,7 +55,7 @@ function script:Remove-ClassVerbIfOurs([string]$Sub, [string]$Match, [string]$St
     $true
 }
 
-# Quién abre ahora las carpetas de este usuario: 'rustyfiles', 'arke', 'files', 'explorer' (nada en HKCU: el de
+# Quién abre ahora las carpetas de este usuario: 'rustyfiles', 'arke', 'explorer' (nada en HKCU: el de
 # Windows) u 'other' (otro programa)
 function script:Get-FolderHandler {
     $c = Get-ClassCommand 'Folder\shell\open'
@@ -65,14 +63,13 @@ function script:Get-FolderHandler {
     $all = "$($c.Command) $($c.Delegate)"
     if ($all -match 'rustyfiles') { 'rustyfiles' }
     elseif ($all -match '\\arke\.exe' -or $c.Delegate -eq $script:ArkeComClsid) { 'arke' }
-    elseif ($all -match 'Files\.App\.Launcher') { 'files' }
     elseif ($all -match 'explorer\.exe') { 'explorer' }
     else { 'other' }
 }
 
 function script:Get-FolderHandlerName([string]$Id = (Get-FolderHandler)) {
     switch ($Id) {
-        'rustyfiles' { 'rustyfiles' } 'arke' { 'Arke' } 'files' { 'Files' }
+        'rustyfiles' { 'rustyfiles' } 'arke' { 'Arke' }
         'explorer' { 'el Explorador de Windows' } default { 'otro programa' }
     }
 }
@@ -83,7 +80,6 @@ function script:Get-WinEHandler {
     if (-not $c -or -not $c.Command) { return 'explorer' }
     if ($c.Command -match 'rustyfiles') { 'rustyfiles' }
     elseif ($c.Command -match '\\arke\.exe') { 'arke' }
-    elseif ($c.Command -match 'Files\.App\.Launcher') { 'files' }
     else { 'other' }
 }
 
@@ -180,7 +176,7 @@ function script:New-FileManagerSettings($Info) {
     $buttons.IsEnabled = [bool]$Info.Version
     [void]$panel.Children.Add($buttons)
 
-    [void]$panel.Children.Add((New-SectionHeader 'Explorador predeterminado' 'Solo puede haber uno activo entre rustyfiles, Arke y Files: al activar uno, los demás se desactivan solos y le devuelven las carpetas.'))
+    [void]$panel.Children.Add((New-SectionHeader 'Explorador predeterminado' 'Solo puede haber uno activo entre rustyfiles y Arke: al activar uno, el otro se desactiva solo y le devuelve las carpetas.'))
     $card = New-Ui @'
 <Border Style="{StaticResource Card}">
   <Grid>
