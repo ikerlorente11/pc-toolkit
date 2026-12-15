@@ -1,0 +1,12 @@
+﻿{
+  "id": "rustyfiles",
+  "name": "rustyfiles",
+  "icon": "E8B7",
+  "summary": "Explorador de archivos rápido",
+  "category": "Escritorio",
+  "description": "Sustituye al Explorador de Windows por rustyfiles, un explorador hecho en Rust que nunca se queda esperando al disco: abre carpetas enormes al momento, con pestañas, doble panel, vista previa con la barra espaciadora, comprimidos como si fueran carpetas, búsqueda instantánea por nombre, renombrado masivo y el menú contextual de siempre. Activada, las carpetas, Win+E, la Papelera y Este equipo se abren en rustyfiles; desactivada, vuelven al Explorador. Solo puede haber un explorador activo: al activar este se desactivan los demás. Si rustyfiles no está instalado, descarga su última versión de GitHub (github.com/gelenmedya/rustyfiles), comprueba que es la publicada y lo instala; luego se actualiza solo.",
+  "installNote": "Descarga rustyfiles de GitHub y lo instala para el usuario actual, sin permisos de administrador. No está firmado: algún antivirus podría avisar.",
+  "task": "PcToolkitRustyFiles",
+  "exclusive": "explorador",
+  "log": "rustyfiles.log"
+}

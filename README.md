@@ -8,7 +8,7 @@ configurarlas, instalarlas o quitarlas.
 
 Funciona en Windows 10/11, **sin permisos de administrador** y sin instalar nada
 aparte de PowerShell, que ya viene con Windows. Las herramientas que integran programas de
-otros (**Everything**, **LocalSend**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
+otros (**Everything**, **LocalSend**, **rustyfiles**, **Arke**, **Files**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
 ellas, solo Everything (para su servicio de indexado) y el Monitor (para la temperatura de la CPU y los FPS)
 piden permisos de administrador, una vez.
 
@@ -19,6 +19,7 @@ piden permisos de administrador, una vez.
 | **Audio AutoSwitch** | Cambia la salida de audio al conectar un dispositivo (auriculares Bluetooth, USB...) y vuelve al anterior disponible al desconectarlo. Cambio rápido desde el panel o con **Ctrl + Alt + A**. |
 | **Jarvis** | Asistente de voz con [OpenJarvis](https://github.com/open-jarvis/OpenJarvis): pulsa **Ctrl + Alt + J**, habla y te responde en voz alta en castellano, con una voz local gratuita o una de [ElevenLabs](https://elevenlabs.io). Entiende y piensa en tu PC (Whisper + Ollama). |
 | **Barra de tareas** | Configura posición, ocultación automática, alineación y tamaño de los iconos, búsqueda y pantallas de la barra de tareas, con un perfil independiente para Escritorio remoto. Botón y atajo (**Ctrl + Alt + B**) para restablecerla cuando la ocultación automática deja de responder. |
+| **Exploradores: rustyfiles, Arke y Files** | Sustituyen al Explorador de Windows por uno más rápido o más cómodo: [rustyfiles](https://github.com/gelenmedya/rustyfiles) y [Arke](https://github.com/Koimsurai/Arke) (hechos en Rust, nunca se quedan esperando al disco) o [Files](https://files.community). Activar uno hace que las carpetas y **Win + E** se abran en él; solo puede haber uno activo, y al desactivarlo todo vuelve al Explorador. |
 | **Everything** | Con **Ctrl + Alt + F** abre una ventana para buscar cualquier archivo o carpeta del PC por su nombre al instante, con el índice de [Everything](https://www.voidtools.com) (voidtools). Abre el resultado, su carpeta o copia su ruta sin tocar el ratón. |
 | **Juegos** | Al abrir cada juego de la lista, desactiva el HDR de su pantalla mientras está abierto (los juegos sin HDR se ven lavados con él) y lo pone en ventana sin bordes ocupando justo la pantalla elegida: se ve como en pantalla completa, pero no se minimiza al pasar a otra pantalla. |
 | **Modo juegos** | Los emuladores (KytyPS5...) van mucho más lentos con el hipervisor de Windows (Hyper-V/VBS), que WSL2 y Docker necesitan. Crea una entrada de arranque sin hipervisor ni VBS: se cambia de modo desde su tarjeta o desde el aviso que sale al abrir un emulador (y al abrir Docker o WSL en modo juegos, ofrece volver). El modo se mantiene en cada reinicio hasta que lo cambies. Pide administrador una sola vez, al instalarla. |
@@ -99,7 +100,8 @@ En **Ajustes → Aplicaciones de arranque** se elige qué se abre solo al inicia
 ### Actualizaciones
 
 PC Toolkit y los programas que instalan algunas herramientas (**La Estantería**, **El Puntero**, **El Reproductor**,
-**LocalSend** y **Everything**) se actualizan cada uno por su lado, sin reinstalar nada:
+**LocalSend**, **Everything** y **Files**) se actualizan cada uno por su lado, sin reinstalar nada (rustyfiles y Arke
+se actualizan solos, sin pasar por PC Toolkit):
 
 - El gestor busca versiones nuevas en segundo plano, sin congelar el panel: un minuto y medio después de
   arrancar y luego cada 6 horas. **Ajustes → Actualizaciones → Buscar actualizaciones** revisa en ese momento
@@ -393,6 +395,31 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
   (también en automático); con su ventana abierta, la actualización automática espera a que la cierres. Si winget
   todavía no tiene la versión recién publicada, se vuelve a intentar en la siguiente revisión.
 
+### Exploradores: rustyfiles, Arke y Files
+
+- Son tres herramientas, una por explorador, para probarlos y quedarte con el que quieras. **Solo puede haber uno
+  activo**: al activar uno, los otros se desactivan solos (`"exclusive": "explorador"` en su `tool.json`) y le
+  devuelven las carpetas.
+- **Activado**, las carpetas (también el «Mostrar en carpeta» de otros programas) y **Win + E** se abren en ese
+  explorador. Se hace solo para tu usuario (`HKCU\Software\Classes`: `Folder\shell\open`, `Folder\shell\explore` y el
+  `CLSID` de Win + E), sin permisos de administrador. **Desactivado** o desinstalado, todo vuelve al Explorador de
+  Windows; el explorador sigue instalado y se puede abrir a mano. Su página dice quién abre ahora las carpetas y,
+  si otro programa se las ha quedado, tiene un botón **Recuperar**.
+- **rustyfiles** y **Arke** se descargan de su última versión estable en GitHub, se comprueba que coinciden con el
+  SHA-256 publicado y se instalan para el usuario; después **se actualizan solos**. No están firmados: Windows o
+  algún antivirus pueden avisar.
+- **rustyfiles**: al instalarse cambia por su cuenta los diálogos Abrir y Guardar de todos los programas por los
+  suyos, y en su primer arranque se haría predeterminado sin preguntar. La herramienta quita lo primero y evita lo
+  segundo, y borra el acceso del escritorio que deja su instalador. Esos diálogos, su modo de escritorio (Inicio,
+  dock) y su arranque con Windows se pueden encender en sus Ajustes; son experimentales.
+- **Arke** se maneja con sus propios ajustes (`open_folders_in_arke` y `win_e_opens_arke` en
+  `%APPDATA%\Arke\settings.json`) y `arke --restore-explorer` para devolverlo todo. Activado, se queda en segundo
+  plano al iniciar sesión (se puede quitar en Aplicaciones de arranque). Al desactivarlo se cierra con sus
+  ventanas: si siguiera abierto, volvería a quedarse con las carpetas.
+- **Files** se instala con winget (paquete MSIX, para el usuario) y se actualiza desde PC Toolkit. La herramienta
+  hace lo mismo que su interruptor de Configuración › Avanzado (copia su lanzador a `%LOCALAPPDATA%\Files`), pero solo
+  para tu usuario y sin pedir administrador.
+
 ### Sonidos de dispositivos
 
 - Un sonido para **conectar** y otro para **desconectar**, elegidos de la biblioteca (o el
@@ -483,7 +510,7 @@ Crea `tools/<id>/` con:
 
 | Archivo | Obligatorio | Qué hace |
 |---|---|---|
-| `tool.json` | sí | `id`, `name`, `icon` (código hex de un icono de Segoe Fluent Icons), `summary` (3-4 palabras para la portada), `category` (tema con el que se agrupa en la portada: Sonido, Escritorio, Juegos, Apps), `description`, `task` (nombre de la tarea), `process` (regex de su script si se queda en marcha), `log` (nombre del log en su carpeta de datos), `installNote` (opcional: aviso junto al botón Instalar si no se instala "para el usuario, sin admin") |
+| `tool.json` | sí | `id`, `name`, `icon` (código hex de un icono de Segoe Fluent Icons), `summary` (3-4 palabras para la portada), `category` (tema con el que se agrupa en la portada: Sonido, Escritorio, Juegos, Apps), `description`, `task` (nombre de la tarea), `process` (regex de su script si se queda en marcha), `log` (nombre del log en su carpeta de datos), `installNote` (opcional: aviso junto al botón Instalar si no se instala "para el usuario, sin admin"), `exclusive` (opcional: grupo de herramientas de las que solo puede haber una activa; al activar una se desactivan las demás del grupo) |
 | `install.ps1` | sí | Registra la tarea programada (usa `New-HiddenTaskAction` de `core/Toolkit.psm1`). Si integra un programa de otro fabricante, lo instala con `Install-WingetPackage` (`-Elevated` si necesita admin: Windows pregunta) y cuenta el progreso con `Set-ToolStatus` |
 | `settings.ps1` | no | Página de ajustes dentro del panel; usa los helpers descritos al principio de `manager/PcToolkit.ps1` (nada de ventanas de Windows). Puede abrir subpáginas propias con `$script:ToolSubPage` |
 | `home.ps1` | no | Bloque dentro de su tarjeta en la portada del panel (mismos helpers). Su firma (`$script:HomeSignatures['<id>']`) se mira cada 2 s con el panel abierto: que sea barata (`Test-ProcessRunning` en vez de `Get-Process`) |

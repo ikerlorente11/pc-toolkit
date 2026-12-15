@@ -2,7 +2,8 @@
 #
 # Cada herramienta vive en tools\<id>\ con:
 #   tool.json      manifiesto (id, name, description, task, process opcional, log opcional, installNote
-#                  opcional: aviso junto al boton Instalar si no es "para el usuario, sin admin")
+#                  opcional: aviso junto al boton Instalar si no es "para el usuario, sin admin"; exclusive
+#                  opcional: grupo de herramientas de las que solo puede haber una activa, ver Disable-ExclusiveTools)
 #   install.ps1    registra su tarea programada (obligatorio)
 #   settings.ps1   pagina de ajustes dentro del gestor (opcional; ver manager\PcToolkit.ps1)
 #   home.ps1       bloque dentro de su tarjeta en la portada del gestor (opcional)
@@ -303,7 +304,17 @@ function Install-Tool($Tool, [switch]$Disabled) {
     Stop-ToolProcess $Tool
     & (Join-Path $Tool.Dir 'install.ps1')
     Sync-ToolStartup $Tool   # install.ps1 vuelve a registrar la tarea con su disparador de siempre
-    if ($Disabled) { Disable-Tool $Tool } else { Start-ScheduledTask -TaskName $Tool.task }
+    if ($Disabled) { Disable-Tool $Tool } else { Disable-ExclusiveTools $Tool; Start-ScheduledTask -TaskName $Tool.task }
+}
+
+# "exclusive" en tool.json: herramientas que no pueden estar activas a la vez, las del mismo grupo (p. ej. los
+# exploradores de archivos, que se quedan con las mismas claves del registro). Al activar o instalar una, las
+# demas del grupo que esten activas se desactivan (con su disable.ps1) antes de que arranque la nueva.
+function Disable-ExclusiveTools($Tool) {
+    if (-not $Tool.exclusive) { return }
+    foreach ($t in Get-Tools) {
+        if ($t.id -ne $Tool.id -and $t.exclusive -eq $Tool.exclusive -and (Get-ToolState $t) -eq 'Enabled') { Disable-Tool $t }
+    }
 }
 
 # Activar y desactivar van por COM (Get-ToolTask): con Enable-/Disable-ScheduledTask, cargar su modulo
@@ -311,6 +322,7 @@ function Install-Tool($Tool, [switch]$Disabled) {
 function Enable-Tool($Tool) {
     $task = Get-ToolTask $Tool
     if (-not $task) { throw "No se encuentra la tarea programada $($Tool.task)." }
+    Disable-ExclusiveTools $Tool
     $task.Enabled = $true
     Sync-ToolStartup $Tool
     [void]$task.Run($null)

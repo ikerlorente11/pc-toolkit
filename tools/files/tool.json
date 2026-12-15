@@ -1,0 +1,13 @@
+﻿{
+  "id": "files",
+  "name": "Files",
+  "icon": "ED25",
+  "summary": "Explorador de archivos moderno",
+  "category": "Escritorio",
+  "description": "Sustituye al Explorador de Windows por Files, el explorador moderno de código abierto (files.community) con el aspecto de Windows 11: pestañas, doble panel, vista previa, etiquetas de colores, columnas, estado de Git y el menú contextual de siempre. Activada, las carpetas y Win+E se abren en Files; desactivada, vuelven al Explorador. Solo puede haber un explorador activo: al activar este se desactivan los demás. Si Files no está instalado, lo instala con winget.",
+  "installNote": "Si falta Files, se instala con winget para el usuario actual, sin permisos de administrador.",
+  "task": "PcToolkitFiles",
+  "exclusive": "explorador",
+  "log": "Files.log",
+  "updates": true
+}
