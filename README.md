@@ -310,8 +310,9 @@ En su página de ajustes:
   [El Archivador](https://github.com/ikerlorente11/el_archivador) (OpenCloud), con el aspecto Fresco de su web. Vive en
   la bandeja; el icono lleva un punto de color si sincroniza, está en pausa o algo necesita atención.
 - **Panel de la bandeja** (`src-tauri/src/panel.rs`, `src/Panel.vue`), como el de MEGA:
-  - Un clic en el icono lo abre en la esquina de la barra de tareas; se cierra al pinchar fuera o con Esc. Doble clic
-    abre la ventana completa, y el botón derecho da el menú (pausar, salir).
+  - Un clic en el icono (con el botón izquierdo o el derecho) lo abre en la esquina de la barra de tareas; se cierra
+    al pinchar fuera o con Esc. Doble clic abre la ventana completa. No hay menú de Windows: pausar, las pantallas de
+    la app y salir están en el menú «⋯» del panel.
   - Enseña cómo va todo («Al día», «Subiendo 2 · 8 MB/s», cuánto queda) y avisa si una carpeta necesita que la mires
     (borrados por confirmar, detenida, conflictos).
   - **Actividad**: lo que se está subiendo y bajando, con su progreso, y lo último terminado. Un clic en algo terminado
@@ -321,6 +322,9 @@ En su página de ajustes:
   - Es una segunda ventana de la misma página, creada oculta al arrancar para que salga al momento.
     `el-archivador.exe --panel` también lo abre. En desarrollo, `ARCHIVADOR_PANEL=1` lo abre al arrancar y no lo
     cierra al perder el foco (para verlo mientras se usa el PC).
+- **Sin ventanas de Windows**: elegir archivos o carpetas de este PC y las preguntas («¿Borrar…?», «¿Dejar de
+  sincronizar…?») son diálogos de la propia app (`src/lib/dialogs.ts`, `src/components/LocalPicker.vue`; el Rust lista
+  las carpetas y los discos en `src-tauri/src/local.rs`), no los de Windows, que no pegan con su aspecto.
 - **Historial**: las 150 últimas transferencias terminadas se guardan en
   `%LOCALAPPDATA%\com.ikerlorente11.archivador\history.json`, así que el panel y la ventana las siguen enseñando
   después de reiniciar (lo que quedaba en cola sin terminar no se guarda: las carpetas sincronizadas lo rehacen solas).

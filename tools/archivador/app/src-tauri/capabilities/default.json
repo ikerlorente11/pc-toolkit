@@ -1,12 +1,10 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "What the web view may do: its own commands, the window, choosing files and folders, opening links and folders outside, and notifications",
+  "description": "What the web view may do: its own commands, the window, opening links and folders outside, and notifications",
   "windows": ["main", "panel"],
   "permissions": [
     "core:default",
-    "dialog:allow-open",
-    "dialog:allow-ask",
     "opener:default",
     "opener:allow-reveal-item-in-dir",
     { "identifier": "opener:allow-open-path", "allow": [{ "path": "**" }] },

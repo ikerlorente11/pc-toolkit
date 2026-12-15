@@ -38,6 +38,10 @@ export interface Settings {
 
 // ---- the commands ----
 
+export interface Place { name: string; path: string; kind: string }
+export interface LocalEntry { name: string; path: string; is_dir: boolean; size: number; mtime: number }
+export interface LocalListing { path: string; parent: string | null; entries: LocalEntry[] }
+
 export const api = {
   account: () => invoke<AccountView>('account_get'),
   connect: (url: string, user: string, password: string, lanUrl: string | null) =>
@@ -78,6 +82,10 @@ export const api = {
   saveSettings: (s: { parallel: number; limitUp: number; limitDown: number; notify: boolean; downloadDir: string | null }) => invoke<void>('settings_set', s),
   autostart: (on: boolean) => invoke<void>('set_autostart', { on }),
   overview: () => invoke<{ status: Overall; paused: boolean }>('overview'),
+
+  localPlaces: () => invoke<Place[]>('local_places'),
+  localList: (path: string, files: boolean) => invoke<LocalListing>('local_list', { path, files }),
+  localMkdir: (path: string) => invoke<void>('local_mkdir', { path }),
 
   openApp: (view?: string) => invoke<void>('panel_open', { view: view ?? null }),
   hidePanel: () => invoke<void>('panel_hide'),

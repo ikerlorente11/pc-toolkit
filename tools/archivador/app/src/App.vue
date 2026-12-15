@@ -46,6 +46,7 @@
     <div v-for="t in store.toasts" :key="t.id" class="toast card" :class="{ error: t.error }">{{ t.text }}</div>
   </div>
   <UpdateBanner />
+  <Dialogs />
 </template>
 
 <script setup lang="ts">
@@ -54,6 +55,7 @@ import { getCurrentWebview } from '@tauri-apps/api/webview'
 import { listen } from '@tauri-apps/api/event'
 import Icon from './components/Icon.vue'
 import FolderPicker from './components/FolderPicker.vue'
+import Dialogs from './components/Dialogs.vue'
 import UpdateBanner from './components/UpdateBanner.vue'
 import Connect from './views/Connect.vue'
 import Cloud from './views/Cloud.vue'

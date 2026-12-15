@@ -60,7 +60,7 @@ pub async fn cloud_list(core: State<'_, Arc<Core>>, space: String, path: String)
 }
 
 /// "Tema 2" before "Tema 10", ignoring case.
-fn natural(a: &str, b: &str) -> std::cmp::Ordering {
+pub fn natural(a: &str, b: &str) -> std::cmp::Ordering {
     fn parts(s: &str) -> Vec<(u8, String, u64)> {
         let mut out = Vec::new();
         let mut cur = String::new();

@@ -57,7 +57,7 @@
 
     <div class="card group" v-if="s">
       <h2>Windows</h2>
-      <p class="muted">En la bandeja (junto al reloj): <strong>un clic</strong> en el icono de El Archivador abre el panel con cómo va todo; <strong>doble clic</strong>, esta ventana. Con el botón derecho, pausar o salir.</p>
+      <p class="muted">En la bandeja (junto al reloj): <strong>un clic</strong> (con cualquier botón) en el icono de El Archivador abre el panel con cómo va todo, y en su menú «⋯» están pausar y salir; <strong>doble clic</strong>, esta ventana.</p>
       <p v-if="s.managed" class="muted">Se inicia con Windows desde PC Toolkit (la herramienta El Archivador), en la bandeja, sincronizando.</p>
       <label v-else class="toggle"><input type="checkbox" v-model="s.autostart" @change="api.autostart(s!.autostart)" /> <span>Iniciar con Windows <small class="muted">(en la bandeja, sincronizando)</small></span></label>
       <label class="toggle"><input type="checkbox" v-model="s.send_to" @change="api.sendTo(s!.send_to)" /> <span>«El Archivador» en el menú <em>Enviar a</em> del Explorador</span></label>
@@ -74,7 +74,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
-import { ask, open as openDialog } from '@tauri-apps/plugin-dialog'
+import { confirm, pickLocal } from '../lib/dialogs'
 import { api, errorText, type Settings } from '../lib/api'
 import { store, toast } from '../lib/store'
 
@@ -92,9 +92,9 @@ async function save() {
 }
 
 async function pickDownloads() {
-  const dir = await openDialog({ directory: true, title: 'Carpeta de descargas', defaultPath: s.value?.download_dir || defaultDownloads.value })
+  const dir = await pickLocal({ mode: 'folder', title: 'Carpeta de descargas', subtitle: 'Donde se guarda lo que bajas de la nube.', ok: 'Usar esta carpeta', start: s.value?.download_dir || defaultDownloads.value })
   if (dir && s.value) {
-    s.value.download_dir = dir as string
+    s.value.download_dir = dir[0]
     await save()
   }
 }
@@ -109,7 +109,7 @@ async function saveLan() {
 }
 
 async function disconnect() {
-  const ok = await ask('Este PC deja de estar conectado a tu Archivador. Las carpetas sincronizadas esperan hasta que vuelvas a conectar; no se borra nada.', { title: 'Desconectar', kind: 'warning', okLabel: 'Desconectar', cancelLabel: 'Cancelar' })
+  const ok = await confirm({ title: '¿Desconectar este PC?', text: 'Deja de estar conectado a tu Archivador. Las carpetas sincronizadas esperan hasta que vuelvas a conectar; no se borra nada.', ok: 'Desconectar', danger: true })
   if (ok) store.account = await api.disconnect()
 }
 

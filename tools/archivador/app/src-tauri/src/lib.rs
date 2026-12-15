@@ -11,6 +11,7 @@ mod account;
 mod cloud;
 mod config;
 mod dav;
+mod local;
 mod panel;
 mod shell;
 mod status;
@@ -22,7 +23,6 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
@@ -198,7 +198,6 @@ pub fn run() {
             }
         }))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
-        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_notification::init())
         .manage(updater::Updater::default())
@@ -214,7 +213,8 @@ pub fn run() {
             shell::launch_files, shell::settings_send_to,
             settings_get, settings_set, set_autostart, overview,
             updater::update_check, updater::update_install,
-            panel::panel_open, panel::panel_hide, panel::app_quit
+            panel::panel_open, panel::panel_hide, panel::app_quit,
+            local::local_places, local::local_list, local::local_mkdir
         ])
         .setup(move |app| {
             let config_dir = app.path().app_config_dir().expect("the app's config folder");
@@ -241,27 +241,13 @@ pub fn run() {
             let send_to = settings.send_to;
             std::thread::spawn(move || shell::set_send_to(send_to));
 
-            let open = MenuItem::with_id(app, "open", "Abrir El Archivador", true, None::<&str>)?;
-            let pause = MenuItem::with_id(app, "pause", "Pausar todo", true, None::<&str>)?;
-            let resume = MenuItem::with_id(app, "resume", "Reanudar", true, None::<&str>)?;
-            let quit = MenuItem::with_id(app, "quit", "Salir", true, None::<&str>)?;
-            let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &pause, &resume, &PredefinedMenuItem::separator(app)?, &quit])?;
-            let tray_core = core.clone();
+            // no Windows menu: either click opens the panel by the clock (its «⋯» has pause, the views and Salir);
+            // a double click, the whole window
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().cloned().expect("the app's icon"))
                 .tooltip("El Archivador")
-                .menu(&menu)
-                .show_menu_on_left_click(false)
-                .on_menu_event(move |app, event| match event.id.as_ref() {
-                    "open" => show(app),
-                    "pause" => set_paused(&tray_core, true),
-                    "resume" => set_paused(&tray_core, false),
-                    "quit" => app.exit(0),
-                    _ => {}
-                })
-                // a click: the panel by the clock; a double click: the whole window
                 .on_tray_icon_event(|tray, event| match event {
-                    TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, position, .. } => {
+                    TrayIconEvent::Click { button: MouseButton::Left | MouseButton::Right, button_state: MouseButtonState::Up, position, .. } => {
                         panel::toggle(tray.app_handle(), position)
                     }
                     TrayIconEvent::DoubleClick { button: MouseButton::Left, .. } => panel::double_click(tray.app_handle()),

@@ -127,7 +127,7 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import { ask, open as openDialog } from '@tauri-apps/plugin-dialog'
+import { confirm, pickLocal as pickFromPC } from '../lib/dialogs'
 import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { homeDir, join } from '@tauri-apps/api/path'
 import Icon from '../components/Icon.vue'
@@ -164,8 +164,8 @@ function edit(p: Pair) {
 }
 
 async function pickLocal() {
-  const dir = await openDialog({ directory: true, title: 'Carpeta de este PC' })
-  if (dir && wizard.value) wizard.value.local = dir as string
+  const dir = await pickFromPC({ mode: 'folder', title: 'Carpeta de este PC', subtitle: 'La que se mantendrá igual que la del Archivador. Puedes crear una nueva.', ok: 'Esta carpeta', start: wizard.value?.local || null })
+  if (dir && wizard.value) wizard.value.local = dir[0]
 }
 
 function picked(v: { space: string; spaceName: string; path: string }) {
@@ -191,7 +191,7 @@ async function save() {
 }
 
 async function stop(p: Pair) {
-  const ok = await ask(`«${label(p)}» deja de sincronizarse. No se borra nada: la carpeta de este PC y la del Archivador se quedan como están.`, { title: 'Dejar de sincronizar', okLabel: 'Dejar de sincronizar', cancelLabel: 'Cancelar' })
+  const ok = await confirm({ title: `¿Dejar de sincronizar «${label(p)}»?`, text: 'No se borra nada: la carpeta de este PC y la del Archivador se quedan como están.', ok: 'Dejar de sincronizar' })
   if (ok) await api.removePair(p.id)
 }
 

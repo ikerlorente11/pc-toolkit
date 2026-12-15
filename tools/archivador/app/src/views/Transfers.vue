@@ -42,7 +42,7 @@
 
 <script setup lang="ts">
 import { computed, defineComponent, h } from 'vue'
-import { ask } from '@tauri-apps/plugin-dialog'
+import { confirm } from '../lib/dialogs'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import Icon from '../components/Icon.vue'
 import { api, bytes, eta, speed, when, type Transfer } from '../lib/api'
@@ -53,7 +53,7 @@ const active = computed(() => t.value.items.filter((x) => ['queued', 'running', 
 const finished = computed(() => t.value.items.filter((x) => ['done', 'failed', 'cancelled'].includes(x.status)))
 
 async function cancelAll() {
-  if (await ask('Se cancelan todas las transferencias en curso y en cola. Las de carpetas sincronizadas se vuelven a intentar en la próxima ronda.', { title: 'Cancelar todo', kind: 'warning', okLabel: 'Cancelar todo', cancelLabel: 'No' })) api.cancelAll()
+  if (await confirm({ title: '¿Cancelar todas las transferencias?', text: 'Se cancelan las que están en curso y en cola. Las de carpetas sincronizadas se vuelven a intentar en la próxima ronda.', ok: 'Cancelar todo', cancel: 'No', danger: true })) api.cancelAll()
 }
 
 const label: Record<string, string> = { queued: 'En cola', running: '', paused: 'En pausa', done: 'Hecho', failed: 'Falló', cancelled: 'Cancelada' }

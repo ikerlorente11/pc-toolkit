@@ -106,7 +106,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { open as openDialog, ask } from '@tauri-apps/plugin-dialog'
+import { confirm, pickLocal } from '../lib/dialogs'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import Icon from '../components/Icon.vue'
 import { api, bytes, errorText, fileKind, joinPath, parentPath, when, type Entry, type Space } from '../lib/api'
@@ -192,13 +192,13 @@ function open(e: Entry) {
 }
 
 async function pickFiles() {
-  const files = await openDialog({ multiple: true, title: 'Subir archivos a El Archivador' })
-  if (files && files.length) upload(files as string[])
+  const files = await pickLocal({ mode: 'files', title: 'Subir a El Archivador', subtitle: 'Marca los archivos y carpetas que quieras subir aquí.', ok: 'Subir' })
+  if (files && files.length) upload(files)
 }
 
 async function pickFolder() {
-  const dir = await openDialog({ directory: true, title: 'Subir una carpeta a El Archivador' })
-  if (dir) upload([dir as string])
+  const dir = await pickLocal({ mode: 'folder', title: 'Subir una carpeta a El Archivador', subtitle: 'Entra en la carpeta que quieres subir.', ok: 'Subir esta carpeta' })
+  if (dir) upload(dir)
 }
 
 async function upload(paths: string[]) {
@@ -209,9 +209,9 @@ async function upload(paths: string[]) {
 async function download(choose: boolean) {
   let dest = await api.downloadsDir()
   if (choose) {
-    const dir = await openDialog({ directory: true, title: 'Descargar en…', defaultPath: dest })
+    const dir = await pickLocal({ mode: 'folder', title: 'Descargar en…', subtitle: 'La carpeta de este PC donde se guarda.', ok: 'Descargar aquí', start: dest })
     if (!dir) return
-    dest = dir as string
+    dest = dir[0]
   }
   await api.download(selected.value, space.value, dest)
   toast(`Bajando a ${dest}`)
@@ -262,7 +262,7 @@ async function openWeb() {
 async function remove() {
   const n = selected.value.length
   const what = n === 1 ? `«${selected.value[0].name}»` : `${n} elementos`
-  const ok = await ask(`Se mueve${n === 1 ? '' : 'n'} ${what} a la papelera de El Archivador (se puede recuperar desde la web).`, { title: 'Borrar', kind: 'warning', okLabel: 'Borrar', cancelLabel: 'Cancelar' })
+  const ok = await confirm({ title: `¿Borrar ${what}?`, text: `Se mueve${n === 1 ? '' : 'n'} a la papelera de El Archivador; se puede recuperar desde la web.`, ok: 'Borrar', danger: true })
   if (!ok) return
   try {
     await api.remove(space.value, selected.value.map((e) => e.path))
