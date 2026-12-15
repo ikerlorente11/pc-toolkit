@@ -1,0 +1,124 @@
+/* El Archivador's look (aspecto/ of the el_archivador repo): the «Fresco» theme — cool greys, a calm indigo, Plus
+   Jakarta Sans; two panels with fine borders and soft shadows, no gradients. With Windows in dark mode, «Noche». */
+@import '@fontsource-variable/plus-jakarta-sans/index.css';
+
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f3f4f7;
+  --surface-3: #eceef2;
+  --text: #1c1f26;
+  --muted: #5c6270;
+  --faint: #9097a3;
+  --line: #e3e5ea;
+  --accent: #4f5bd5;
+  --accent-soft: #e9ebfc;
+  --accent-text: #1d2380;
+  --on-accent: #ffffff;
+  --ok: #18837b;
+  --ok-soft: #dff2ef;
+  --warn: #b7791f;
+  --warn-soft: #fbf0dc;
+  --danger: #c92a2a;
+  --danger-soft: #fbe4e4;
+  --shadow: 0 1px 2px rgba(28, 31, 38, .05), 0 4px 16px rgba(28, 31, 38, .05);
+  --radius: 12px;
+  color-scheme: light;
+  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16171b;
+    --surface: #1e2026;
+    --surface-2: #23252c;
+    --surface-3: #2b2e36;
+    --text: #eceef3;
+    --muted: #a3a9b6;
+    --faint: #737a88;
+    --line: #2f323b;
+    --accent: #8e8cff;
+    --accent-soft: #2a2950;
+    --accent-text: #d6d5ff;
+    --on-accent: #15143a;
+    --ok: #4cc2b5;
+    --ok-soft: #173530;
+    --warn: #f0b955;
+    --warn-soft: #3a2e17;
+    --danger: #ff7a7a;
+    --danger-soft: #3d1d1f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; }
+input, textarea, select { user-select: text; }
+
+button { font: inherit; color: inherit; }
+a { color: var(--accent); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-weight: 600; white-space: nowrap;
+  transition: background .12s, border-color .12s;
+}
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--accent); }
+.btn.danger { color: var(--danger); }
+.btn.small { height: 28px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-3); }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+
+.field { display: grid; gap: 6px; }
+.field > span { font-weight: 600; font-size: 13px; }
+.field small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.input, select.input, textarea.input {
+  height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text);
+  font: inherit; outline: none; width: 100%;
+}
+textarea.input { height: auto; padding: 8px 12px; resize: vertical; }
+.input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+
+.pill { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; white-space: nowrap; }
+.pill.ok { background: var(--ok-soft); color: var(--ok); }
+.pill.accent { background: var(--accent-soft); color: var(--accent-text); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); }
+.pill.danger { background: var(--danger-soft); color: var(--danger); }
+.pill.neutral { background: var(--surface-3); color: var(--muted); }
+
+.bar { height: 6px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+.bar > i { display: block; height: 100%; background: var(--accent); border-radius: inherit; transition: width .4s; }
+
+.overlay { position: fixed; inset: 0; background: rgba(20, 22, 28, .38); display: grid; place-items: center; z-index: 50; padding: 24px; }
+.dialog { width: min(560px, 100%); max-height: calc(100vh - 48px); display: flex; flex-direction: column; overflow: hidden; }
+.dialog > header { padding: 18px 20px 6px; }
+.dialog > header h2 { margin: 0; font-size: 17px; }
+.dialog > header p { margin: 6px 0 0; color: var(--muted); line-height: 1.45; }
+.dialog > .body { padding: 14px 20px; overflow: auto; display: grid; gap: 14px; }
+.dialog > footer { padding: 12px 20px 18px; display: flex; justify-content: flex-end; gap: 8px; }
+
+.empty { display: grid; place-items: center; gap: 10px; text-align: center; padding: 48px 24px; color: var(--muted); }
+.empty h3 { margin: 0; color: var(--text); font-size: 16px; }
+.empty p { margin: 0; max-width: 420px; line-height: 1.5; }
+
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: var(--surface-3); border-radius: 10px; border: 2px solid var(--surface); }
+::-webkit-scrollbar-thumb:hover { background: var(--faint); }
