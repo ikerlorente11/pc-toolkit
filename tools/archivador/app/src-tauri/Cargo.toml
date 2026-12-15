@@ -1,6 +1,6 @@
 [package]
 name = "el-archivador"
-version = "0.1.0"
+version = "0.2.0"
 description = "El Archivador: sube, baja y sincroniza carpetas de este PC con tu Archivador"
 authors = ["Iker Lorente"]
 license = "PolyForm-Noncommercial-1.0.0"
@@ -45,7 +45,8 @@ hex = "0.4"
 trash = "5"
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_UI_WindowsAndMessaging"] }
+windows-registry = "0.6"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [profile.release]
 codegen-units = 1

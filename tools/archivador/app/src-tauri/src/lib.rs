@@ -11,6 +11,7 @@ mod account;
 mod cloud;
 mod config;
 mod dav;
+mod folder_icon;
 mod local;
 mod panel;
 mod shell;

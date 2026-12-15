@@ -365,6 +365,18 @@ En su página de ajustes:
   - Los nombres que Windows no admite y los que solo cambian en mayúsculas se quedan solo en la nube, con un aviso.
   - Nunca se sincronizan `desktop.ini`, `Thumbs.db`, `~$*`, `.~lock.*`, temporales ni las descargas a medias, más
     las exclusiones de cada pareja.
+- **Qué carpetas se sincronizan**: en las opciones de cada pareja, un árbol con las carpetas de la nube (se despliega
+  a demanda) donde se quita la marca a las que no se quieren en el PC. Se guardan como ruta desde la raíz de la pareja
+  (`/Lectura`, `/Salud/Pruebas`): esa carpeta y lo que tiene dentro, en los dos lados. En «Avanzado» siguen los
+  patrones a mano: un nombre sin `/` delante (`node_modules`) vale en cualquier carpeta, y con comodines (`*.bak`).
+- **Icono en el Explorador** (`folder_icon.rs`): la carpeta del PC de cada pareja lleva el icono de El Archivador, como
+  las de OneDrive o MEGA: un `desktop.ini` oculto y de sistema que apunta al icono del exe, y la carpeta marcada de solo
+  lectura (lo que hace que el Explorador lo lea; no impide escribir). Se pone al arrancar la pareja y se quita al
+  dejar de sincronizarla. Un `desktop.ini` que ya estuviera (de otro programa o de Windows) no se toca, y nunca se sube.
+  Además, cada pareja sale en el panel de navegación del Explorador con ese icono, como MEGA o Dropbox: un CLSID del
+  usuario (`{5E1A7C0D-A2C1-4B8E-9F3A-<id de la pareja>}`) con `System.IsPinnedToNameSpaceTree` y su `TargetFolderPath`,
+  en `Explorer\Desktop\NameSpace`. rustyfiles y Files leen esas claves y la ponen entre las nubes con su icono; lo que
+  se ancla en su propia barra lateral lo pintan siempre con su icono de carpeta.
 - La tarea la arranca oculta al iniciar sesión; con la tarea, la app no pone su propio «Iniciar con Windows». La
   tarjeta de la portada enseña lo que la app escribe en
   `%LOCALAPPDATA%\com.ikerlorente11.archivador\status.json` («Al día», «Subiendo 3 · 12 MB/s», «2 conflictos»…).

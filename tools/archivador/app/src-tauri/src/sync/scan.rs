@@ -53,20 +53,42 @@ pub fn glob(pattern: &str, text: &str) -> bool {
     pi == p.len()
 }
 
-/// What a pair leaves out: the usual names and its own patterns (a name, `*.bak`, or a path, `build/*`).
+/// What a pair leaves out: the usual names and its own patterns (a name, `*.bak`, or a path, `build/*`). A pattern
+/// that starts with `/` is one folder or file from the pair's root (`/Lectura`, `/Salud/Pruebas`): it and all it
+/// holds. The app's folder tree writes those; a bare name (`Lectura`) is left out at any depth.
 pub struct Rules {
     patterns: Vec<String>,
+    anchored: Vec<String>,
 }
 
 impl Rules {
     pub fn new(patterns: &[String]) -> Self {
-        Rules { patterns: patterns.iter().map(|p| p.trim().trim_matches('/').replace('\\', "/")).filter(|p| !p.is_empty()).collect() }
+        let mut rules = Rules { patterns: Vec::new(), anchored: Vec::new() };
+        for p in patterns {
+            let p = p.trim().replace('\\', "/");
+            let clean = p.trim_matches('/').to_string();
+            if clean.is_empty() {
+                continue;
+            }
+            if p.starts_with('/') {
+                rules.anchored.push(clean);
+            } else {
+                rules.patterns.push(clean);
+            }
+        }
+        rules
     }
 
     pub fn ignored(&self, rel: &str) -> bool {
         let name = rel.rsplit('/').next().unwrap_or(rel);
-        ignored_name(name) || self.patterns.iter().any(|p| if p.contains('/') { glob(p, rel) } else { glob(p, name) })
+        ignored_name(name) || self.anchored.iter().any(|a| under(a, rel)) || self.patterns.iter().any(|p| if p.contains('/') { glob(p, rel) } else { glob(p, name) })
     }
+}
+
+/// `rel` is the path `anchor` or something inside it (ignoring case, as Windows does).
+fn under(anchor: &str, rel: &str) -> bool {
+    let (a, r) = (anchor.to_lowercase(), rel.to_lowercase());
+    r == a || r.starts_with(&format!("{a}/"))
 }
 
 /// A name a Windows folder cannot have (it stays on the cloud only).
@@ -230,6 +252,22 @@ mod tests {
         assert!(rules.ignored("doc/~$informe.docx"));
         assert!(rules.ignored("peli.mkv.~archivador"));
         assert!(!rules.ignored("informe.docx"));
+    }
+
+    #[test]
+    fn anchored_paths() {
+        let rules = Rules::new(&["/Lectura".into(), "/Salud/Pruebas/".into(), "Música".into()]);
+        assert!(rules.ignored("Lectura"));
+        assert!(rules.ignored("lectura/Comics/a.pdf"));
+        assert!(!rules.ignored("Otros/Lectura"));
+        assert!(!rules.ignored("Lecturas"));
+        assert!(rules.ignored("Salud/Pruebas"));
+        assert!(rules.ignored("Salud/Pruebas/Rodilla/x.jpg"));
+        assert!(!rules.ignored("Salud"));
+        assert!(!rules.ignored("Salud/Pruebas2"));
+        // a bare name, as before: at any depth
+        assert!(rules.ignored("Música"));
+        assert!(rules.ignored("Otros/Música"));
     }
 
     #[test]

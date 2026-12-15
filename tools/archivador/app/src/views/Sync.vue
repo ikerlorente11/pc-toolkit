@@ -107,11 +107,17 @@
               <div><strong>{{ modeText[m] }}</strong><small>{{ modeHelp[m] }}</small></div>
             </label>
           </div>
-          <label class="field">
-            <span>Dejar fuera</span>
-            <textarea class="input" rows="3" v-model="wizard.excludes" placeholder="*.bak&#10;node_modules&#10;Borradores/*" />
-            <small>Un patrón por línea: un nombre (<code>node_modules</code>), con comodines (<code>*.bak</code>) o una ruta (<code>Borradores/*</code>). Los archivos de Windows y de Office (<code>desktop.ini</code>, <code>~$…</code>, temporales) nunca se sincronizan.</small>
-          </label>
+          <div class="field">
+            <span>Qué carpetas se sincronizan</span>
+            <ExcludeTree :space="wizard.space" :root="wizard.remote" v-model="wizard.excludes" />
+          </div>
+          <details class="advanced" :open="advancedOpen">
+            <summary>Avanzado: dejar fuera por nombre o con comodines</summary>
+            <label class="field">
+              <textarea class="input" rows="3" v-model="advanced" placeholder="*.bak&#10;node_modules" />
+              <small>Un patrón por línea: un nombre (<code>node_modules</code>, en cualquier carpeta) o con comodines (<code>*.bak</code>). Los archivos de Windows y de Office (<code>desktop.ini</code>, <code>~$…</code>, temporales) nunca se sincronizan.</small>
+            </label>
+          </details>
           <p v-if="wizardError" class="bad">{{ wizardError }}</p>
         </div>
         <footer>
@@ -126,12 +132,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { confirm, pickLocal as pickFromPC } from '../lib/dialogs'
 import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
 import { homeDir, join } from '@tauri-apps/api/path'
 import Icon from '../components/Icon.vue'
 import FolderPicker from '../components/FolderPicker.vue'
+import ExcludeTree from '../components/ExcludeTree.vue'
 import { api, bytes, baseName, errorText, when, type Mode, type Pair } from '../lib/api'
 import { store, toast } from '../lib/store'
 
@@ -142,11 +149,22 @@ const modeHelp: Record<Mode, string> = {
   down: 'Lo del Archivador baja y se mantiene al día aquí; lo que cambies aquí no sube (si borras algo, vuelve).',
 }
 
-interface Wizard { id: number | null; local: string; space: string; spaceName: string; remote: string; mode: Mode; excludes: string; paused: boolean }
+interface Wizard { id: number | null; local: string; space: string; spaceName: string; remote: string; mode: Mode; excludes: string[]; paused: boolean }
 const wizard = ref<Wizard | null>(null)
 const wizardError = ref('')
 const choosing = ref(false)
 const busy = ref(false)
+const advancedOpen = ref(false)
+
+/** The wildcard and bare-name rules (the tree's folders start with «/»), one per line. */
+const advanced = computed({
+  get: () => (wizard.value?.excludes || []).filter((p) => !p.trim().startsWith('/')).join('\n'),
+  set: (text: string) => {
+    if (!wizard.value) return
+    const typed = text.split('\n').map((x) => x.trim()).filter((x) => x && !x.startsWith('/'))
+    wizard.value.excludes = [...wizard.value.excludes.filter((p) => p.trim().startsWith('/')), ...typed]
+  },
+})
 
 /** A new pair, maybe with its cloud's folder already chosen (from the Nube view): then this PC's folder is
  *  suggested, with the same name, in «El Archivador» of the user's folder. */
@@ -154,13 +172,15 @@ async function startWizard(remote?: { space: string; spaceName: string; path: st
   wizardError.value = ''
   const name = remote ? (remote.path === '/' ? remote.spaceName : baseName(remote.path)) : ''
   const local = name ? await join(await homeDir(), 'El Archivador', name) : ''
-  wizard.value = { id: null, local, space: remote?.space || '', spaceName: remote?.spaceName || '', remote: remote?.path || '/', mode: 'both', excludes: '', paused: false }
+  wizard.value = { id: null, local, space: remote?.space || '', spaceName: remote?.spaceName || '', remote: remote?.path || '/', mode: 'both', excludes: [], paused: false }
+  advancedOpen.value = false
 }
 defineExpose({ startWizard })
 
 function edit(p: Pair) {
   wizardError.value = ''
-  wizard.value = { id: p.id, local: p.local, space: p.space, spaceName: p.space_name, remote: p.remote, mode: p.mode, excludes: p.excludes.join('\n'), paused: p.paused }
+  wizard.value = { id: p.id, local: p.local, space: p.space, spaceName: p.space_name, remote: p.remote, mode: p.mode, excludes: [...p.excludes], paused: p.paused }
+  advancedOpen.value = p.excludes.some((x) => !x.trim().startsWith('/'))
 }
 
 async function pickLocal() {
@@ -176,7 +196,7 @@ function picked(v: { space: string; spaceName: string; path: string }) {
 async function save() {
   const w = wizard.value
   if (!w) return
-  const excludes = w.excludes.split('\n').map((s) => s.trim()).filter(Boolean)
+  const excludes = w.excludes.map((s) => s.trim()).filter(Boolean)
   busy.value = true
   wizardError.value = ''
   try {
@@ -253,6 +273,8 @@ h2 { margin: 0 0 3px; font-size: 16px; }
 .issues p { margin: 6px 0; }
 .pair footer { display: flex; gap: 6px; flex-wrap: wrap; padding-top: 4px; border-top: 1px solid var(--line); padding-top: 10px; }
 .pick { display: flex; gap: 8px; }
+.advanced summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+.advanced[open] summary { margin-bottom: 8px; }
 .mode { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
 .mode.on { border-color: var(--accent); background: var(--accent-soft); }
 .mode input { margin-top: 3px; accent-color: var(--accent); }

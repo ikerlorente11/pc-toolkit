@@ -127,7 +127,13 @@ fn spawn(core: &Arc<Core>, id: u64) {
     let runner = Arc::new(Runner { flags: Mutex::new(Flags { force: true, ..Default::default() }), wake: Condvar::new(), status: Mutex::new(Status::default()), watcher: Mutex::new(None) });
     core.sync.runners.lock().unwrap().insert(id, runner.clone());
     let core = core.clone();
-    std::thread::spawn(move || run(core, id, runner));
+    std::thread::spawn(move || {
+        // the icon of El Archivador on the folder of this PC (Explorer, rustyfiles…)
+        if let Some(p) = core.store.get().pairs.into_iter().find(|p| p.id == id) {
+            crate::folder_icon::set(Path::new(&p.local), p.id);
+        }
+        run(core, id, runner)
+    });
 }
 
 /// Windows tells of every change in the folder; a round goes two seconds after the last one.
@@ -443,6 +449,9 @@ pub fn pair_remove(core: State<'_, Arc<Core>>, id: u64) {
         *r.watcher.lock().unwrap() = None;
     }
     core.transfers.cancel_where(Some(id));
+    if let Some(p) = core.store.get().pairs.into_iter().find(|p| p.id == id) {
+        crate::folder_icon::clear(Path::new(&p.local), p.id);
+    }
     core.store.update(|c| c.pairs.retain(|p| p.id != id));
     if let Some(j) = core.sync.journal.as_ref() {
         j.clear(id);
