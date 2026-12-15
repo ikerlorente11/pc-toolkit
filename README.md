@@ -28,6 +28,7 @@ piden permisos de administrador, una vez.
 | **La Estantería** | Lector de cómics, manga y libros (cbz, cbr, cb7, pdf, djvu, epub, mobi, fb2…) de tus carpetas, de catálogos y de bibliotecas ([tu Archivador](https://github.com/ikerlorente11/estanteria), OPDS, Komga, Kavita, WebDAV, Suwayomi), con el progreso, notas y marcadores sincronizados con la web y el móvil. **Ctrl + Alt + L** la abre; los cómics y libros del Explorador se abren con ella. |
 | **El Puntero** | Usa el móvil como ratón y teclado del PC por la wifi, con la [app de Android](https://github.com/ikerlorente11/puntero): touchpad con gestos, botones de ratón, modo aire (mueves el puntero girando el móvil), teclado en directo con dictado, multimedia y volumen, presentaciones, ventanas y apps, webs y apagar o bloquear el PC. Se empareja con un QR y va cifrado. |
 | **El Reproductor** | Reproductor de música: la de tus carpetas, con letras sincronizadas, listas y las teclas multimedia, y cualquier canción, disco o artista del catálogo sin descargarlo (suena desde YouTube Music). Con su motor de descargas (se instala desde la app) busca artistas, discos y canciones aunque no los tengas y los baja a tu PC; sigue a tus artistas y lo nuevo llega solo. Conectado a [tu Archivador](https://github.com/ikerlorente11/reproductor), toda la música de tu nube, sin conexión, historial y «seguir escuchando» entre dispositivos. También Navidrome/Subsonic y Jellyfin. Mini reproductor siempre encima (una tarjeta o una barra, donde la pongas), lo que más escuchas en el inicio y la información de cada canción. Todas las canciones igual de fuertes y sin silencios, ecualizador de 10 bandas, volumen extra y elegir la salida; temporizador para dormir, radio al acabar la cola y seguir sonando en la bandeja al cerrar. **Ctrl + Alt + M** lo abre. |
+| **El Archivador** | App de escritorio de tu nube ([El Archivador](https://github.com/ikerlorente11/el_archivador)), como la de MEGA: sube y baja archivos y carpetas rápido (arrastrándolos a la ventana o con **Enviar a › El Archivador**), con una cola que se pausa y reanuda lo que se cortó, y mantiene sincronizadas entre tus PC y la nube las carpetas que elijas (en los dos sentidos, solo subir o solo bajar). En casa va por la red local. Enlaces públicos con contraseña. |
 | **Keyboard Sound** | Reproduce un sonido al pulsar cada tecla. Varios sonidos, volumen propio (sin tocar el del sistema), campo de prueba y opción de iniciar con Windows. |
 | **LocalSend** | Pasa archivos entre el PC, el móvil y otros ordenadores de la red local, sin cuenta ni Internet, con [LocalSend](https://localsend.org). Lo deja en la bandeja para recibir y lo añade al menú **Enviar a** del Explorador. |
 | **Sonidos de dispositivos** | Cambia los sonidos de Windows al conectar y desconectar un dispositivo (USB...) por otros de una biblioteca: espada, Discord, Windows XP, globo, memes... Al desactivarla vuelven los de Windows. |
@@ -101,7 +102,7 @@ En **Ajustes → Aplicaciones de arranque** se elige qué se abre solo al inicia
 ### Actualizaciones
 
 PC Toolkit y los programas que instalan algunas herramientas (**La Estantería**, **El Puntero**, **El Reproductor**,
-**LocalSend** y **Everything**) se actualizan cada uno por su lado, sin reinstalar nada (rustyfiles, Arke y Filee
+**El Archivador**, **LocalSend** y **Everything**) se actualizan cada uno por su lado, sin reinstalar nada (rustyfiles, Arke y Filee
 se actualizan solos, sin pasar por PC Toolkit):
 
 - El gestor busca versiones nuevas en segundo plano, sin congelar el panel: un minuto y medio después de
@@ -302,6 +303,65 @@ En su página de ajustes:
   - Hay que subir `version` en `src-tauri/tauri.conf.json`, `package.json`, `Cargo.toml` y `Cargo.lock`, con sus
     novedades en Ajustes.
   - El paquete se fija a un commit del repo reproductor en `package.json` y `pnpm-lock.yaml`.
+
+### El Archivador
+
+- App de escritorio propia (`tools/archivador/app`, Tauri 2 + Vue) para la nube de
+  [El Archivador](https://github.com/ikerlorente11/el_archivador) (OpenCloud), con el aspecto Fresco de su web. Vive en
+  la bandeja; el icono lleva un punto de color si sincroniza, está en pausa o algo necesita atención.
+- **Cuenta**: dirección, usuario y contraseña. Con la contraseña la app se crea una contraseña de aplicación
+  («El Archivador · <PC>», un año) y solo guarda esa, en el almacén de credenciales de Windows (servicio «El
+  Archivador»). **Dirección en casa** opcional (`http://192.168.1.202:8040`): si responde, las transferencias van por
+  ahí, sin pasar por el túnel de Cloudflare (unas dos veces más rápido).
+- **Nube**: los espacios (personal, proyectos, compartidos) y sus carpetas; subir, descargar, nueva carpeta,
+  renombrar, borrar (a la papelera de la nube), ver en la web y **enlace público** de solo lectura (la nube exige
+  contraseña: la app genera una y enseña las dos cosas para copiarlas).
+- **Transferencias** (`src-tauri/src/transfers.rs`): cola con 3 a la vez (1-8) y límite de velocidad opcional.
+  - Hasta 90 MB, un PUT; más, por TUS en trozos de 10 MB (Cloudflare corta a partir de 100 MB), que reanuda desde
+    donde se cortó.
+  - Lo que se baja se escribe en `nombre.~archivador` (oculto), se reanuda con rangos y se renombra al acabar, con su
+    fecha.
+  - Pausar, reanudar y cancelar cada una o todas, y reintentar las fallidas. La cola de lo que subes y bajas a mano
+    no se guarda al cerrar la app (la de las carpetas sincronizadas se rehace sola).
+- **Enviar a**: un acceso directo en `SendTo` (Ajustes › Windows) abre la app con los archivos y pregunta a qué
+  carpeta de la nube van. Lo mismo al soltar archivos en la ventana fuera de la vista Nube.
+- **Carpetas sincronizadas** (`src-tauri/src/sync/`): parejas carpeta del PC ↔ carpeta de la nube, cada una en su
+  hilo.
+  - **Modos**: en los dos sentidos, solo subir (copia de seguridad) o solo bajar.
+  - **Diario** en SQLite (`%LOCALAPPDATA%\com.ikerlorente11.archivador\sync.db`): lo acordado en la última
+    sincronización de cada archivo. Con él, `reconcile.rs` (una función pura, con sus tests) decide qué hacer
+    mirando los dos lados.
+  - **Cambios**: en el PC, ReadDirectoryChangesW agrupado 2 s. En la nube, el etag de la raíz cada 30 s, y solo se
+    baja por las carpetas cuyo etag cambió. Un recorrido completo cada hora.
+  - **Movimientos**: se detectan por el `fileid` de la nube y el id de archivo de NTFS, así que renombrar una carpeta
+    es un MOVE, no borrar y volver a subir.
+  - **Conflictos**: si un archivo cambió en los dos lados (y su SHA1 no coincide), la copia del PC pasa a
+    `nombre (conflicto <PC> AAAA-MM-DD HH.MM).ext` y se guardan las dos.
+  - Lo que se borra en el PC por la nube va a la Papelera de Windows; lo que se borra en la nube, a su papelera.
+- **Salvaguardas**:
+  - Si la carpeta del PC desaparece (un disco desconectado), la pareja se detiene: nunca es «borrado todo».
+  - Si se van a borrar en la nube más de 50 archivos, o 10 o más que sean el 20 % de la carpeta, se pregunta antes:
+    borrarlos allí o recuperarlos aquí.
+  - Lo que se está escribiendo (modificado hace menos de 3 s) espera a la siguiente ronda.
+  - Los nombres que Windows no admite y los que solo cambian en mayúsculas se quedan solo en la nube, con un aviso.
+  - Nunca se sincronizan `desktop.ini`, `Thumbs.db`, `~$*`, `.~lock.*`, temporales ni las descargas a medias, más
+    las exclusiones de cada pareja.
+- La tarea la arranca oculta al iniciar sesión; con la tarea, la app no pone su propio «Iniciar con Windows». La
+  tarjeta de la portada enseña lo que la app escribe en
+  `%LOCALAPPDATA%\com.ikerlorente11.archivador\status.json` («Al día», «Subiendo 3 · 12 MB/s», «2 conflictos»…).
+  Configuración: `%APPDATA%\com.ikerlorente11.archivador\archivador.json`.
+- **Actualizaciones:** se actualiza sola si no la gestiona PC Toolkit, es decir, si no existe la tarea
+  `PcToolkitArchivador`. El instalador también está en la release «descargas» (`ElArchivador-Setup.exe`).
+- **Publicar una versión nueva:** subir `version` en `src-tauri/tauri.conf.json`, `package.json`, `Cargo.toml` y
+  `Cargo.lock`, y etiquetar `archivador-v<versión>`. El CI compila el instalador cuando cambia `tools/archivador/app`.
+- **Desarrollo:** `cd tools/archivador/app && pnpm install && pnpm tauri dev`; tests `cargo test --lib` en
+  `src-tauri`.
+  - Los de `sync/e2e.rs` simulan dos PC contra un OpenCloud de verdad: subida por TUS, edición, renombrar carpeta,
+    conflicto, borrado, carpeta desaparecida y borrado masivo.
+  - Se saltan si no se define `ARCHIVADOR_TEST_URL`. Para lanzarlos, un OpenCloud desechable
+    (`opencloudeu/opencloud:9.1.1` con `IDM_CREATE_DEMO_USERS=true`, `PROXY_ENABLE_BASIC_AUTH=true` y `auth-app`) y
+    `ARCHIVADOR_TEST_URL=https://localhost:9200 ARCHIVADOR_INSECURE=1` (usuario `alan`/`demo`; `ARCHIVADOR_INSECURE`
+    acepta su certificado, solo en depuración).
 
 ### Juegos
 

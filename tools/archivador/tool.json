@@ -1,0 +1,13 @@
+{
+  "id": "archivador",
+  "name": "El Archivador",
+  "icon": "E753",
+  "summary": "Tu nube en el PC",
+  "category": "Apps",
+  "description": "App de escritorio de El Archivador (tu nube): sube y baja archivos y carpetas rápido (arrastrándolos a la ventana o con «Enviar a › El Archivador» del Explorador), con una cola de transferencias que se puede pausar y que reanuda lo que se cortó, y mantiene sincronizadas las carpetas que elijas entre este PC y la nube (y tus otros PC): en los dos sentidos, solo subir (copia de seguridad) o solo bajar. Lo borrado va a la Papelera de Windows o a la papelera de la nube, y si un archivo cambió en los dos lados se guardan las dos versiones. En casa va directa por la red local, sin pasar por internet. También crea enlaces públicos con contraseña. Instala la app El Archivador (se descarga de las releases de PC Toolkit), que se queda en la bandeja.",
+  "installNote": "Descarga e instala la app El Archivador para el usuario actual, sin permisos de administrador. Al abrirla, conecta tu cuenta del Archivador.",
+  "task": "PcToolkitArchivador",
+  "startup": "task", "startupDetail": "El Archivador en la bandeja, sincronizando tus carpetas en cuanto enciendas.",
+  "log": "Archivador.log",
+  "updates": true
+}
