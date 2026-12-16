@@ -42,7 +42,10 @@ pub fn set_limits(put_max: u64, chunk: u64) {
     CHUNK.store(chunk, Ordering::Relaxed);
 }
 
-const PROPFIND_BODY: &str = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><oc:fileid/><oc:checksums/><oc:permissions/><oc:size/></d:prop></d:propfind>"#;
+/// El Archivador's own properties: a folder's icon (`icon`, an id of the page's folderIcons.ts; the same on the web,
+/// the desktop and the phone, kept on the folder so every device sees it).
+pub const ARCHIVADOR_NS: &str = "http://elarchivador.pistation.dev/ns";
+const PROPFIND_BODY: &str = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:" xmlns:oc="http://owncloud.org/ns" xmlns:a="http://elarchivador.pistation.dev/ns"><d:prop><d:resourcetype/><d:getcontentlength/><d:getlastmodified/><d:getetag/><oc:fileid/><oc:checksums/><oc:permissions/><oc:size/><a:icon/></d:prop></d:propfind>"#;
 const ETAG_BODY: &str = r#"<?xml version="1.0"?><d:propfind xmlns:d="DAV:"><d:prop><d:getetag/></d:prop></d:propfind>"#;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -266,6 +269,8 @@ pub struct Entry {
     pub sha1: Option<String>,
     /// OpenCloud's letters: R share, D delete, N rename, V move, W write, C/K create inside…
     pub permissions: String,
+    /// a folder's icon (El Archivador's property, see ARCHIVADOR_NS), "" for the plain one
+    pub icon: String,
 }
 
 /// The entries of a PROPFIND answer of the spaces WebDAV, the one asked for first.
@@ -320,6 +325,8 @@ pub fn parse_propfind(xml: &str) -> Vec<Entry> {
                             "fileid" => c.fileid = value.to_string(),
                             "checksum" => c.sha1 = sha1_of(value),
                             "permissions" => c.permissions = value.to_string(),
+                            // only ours is asked for (PROPFIND_BODY)
+                            "icon" => c.icon = value.to_string(),
                             _ => {}
                         }
                     }
@@ -532,6 +539,31 @@ impl Conn {
             .map_err(from_ureq)
     }
 
+    /// A folder's icon (an id of folderIcons.ts), kept on the folder in the cloud; "" takes it away.
+    pub fn set_icon(&self, space: &str, path: &str, icon: &str) -> DavResult<()> {
+        if icon.len() > 32 || !icon.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
+            return Err(DavError::Status(400, "ese icono no existe".into()));
+        }
+        let prop = if icon.is_empty() {
+            "<d:remove><d:prop><a:icon/></d:prop></d:remove>".to_string()
+        } else {
+            format!("<d:set><d:prop><a:icon>{icon}</a:icon></d:prop></d:set>")
+        };
+        let body = format!(r#"<?xml version="1.0"?><d:propertyupdate xmlns:d="DAV:" xmlns:a="{ARCHIVADOR_NS}">{prop}</d:propertyupdate>"#);
+        let res = self
+            .req("PROPPATCH", &self.space_url(space, path))
+            .set("Content-Type", "application/xml; charset=utf-8")
+            .send_string(&body)
+            .map_err(from_ureq)?;
+        let text = res.into_string().map_err(|e| DavError::Net(e.to_string()))?;
+        // a PROPPATCH answers 207 even when the property was refused: its status is inside (a set 200, a remove 204)
+        let ok = |s: &str| s.split(' ').nth(1).is_some_and(|code| code.starts_with('2'));
+        match text.split("<d:status>").nth(1).and_then(|t| t.split("</d:status>").next()) {
+            Some(status) if !ok(status) => Err(DavError::Status(403, format!("la nube no guardó el icono ({status})"))),
+            _ => Ok(()),
+        }
+    }
+
     /// To the space's trash (it can be restored from the web).
     pub fn delete(&self, space: &str, path: &str) -> DavResult<()> {
         match self.req("DELETE", &self.space_url(space, path)).call() {
@@ -684,6 +716,16 @@ mod tests {
         assert_eq!(f.fileid, "8e18$3453!af92");
         assert_eq!(f.sha1.as_deref(), Some("63bbfea82b8880ed33cdb762aa11fab722a90a24"));
         assert_eq!(f.permissions, "RDNVWZP");
+    }
+
+    /// A folder's icon, as OpenCloud 9.1.1 answers it (a dead property in El Archivador's namespace).
+    #[test]
+    fn reads_folder_icon() {
+        let xml = r#"<d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/spaces/x$y/M%C3%BAsica/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype><icon xmlns="http://elarchivador.pistation.dev/ns">music</icon></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response><d:response><d:href>/dav/spaces/x$y/Otra/</d:href><d:propstat><d:prop><d:resourcetype><d:collection/></d:resourcetype></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat><d:propstat><d:prop><icon xmlns="http://elarchivador.pistation.dev/ns"></icon></d:prop><d:status>HTTP/1.1 404 Not Found</d:status></d:propstat></d:response></d:multistatus>"#;
+        let v = parse_propfind(xml);
+        assert_eq!(v[0].icon, "music");
+        assert_eq!(v[0].path, "/Música");
+        assert_eq!(v[1].icon, "");
     }
 
     #[test]

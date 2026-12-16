@@ -25,25 +25,19 @@
 
     <div class="card group" v-if="s">
       <h2>Transferencias</h2>
-      <label class="field">
+      <div class="field">
         <span>A la vez</span>
-        <select class="input narrow" v-model.number="s.parallel" @change="save">
-          <option v-for="n in 8" :key="n" :value="n">{{ n }}</option>
-        </select>
-      </label>
+        <Select class="narrow" v-model="s.parallel" :options="parallelOptions" @change="save" />
+      </div>
       <div class="two">
-        <label class="field">
+        <div class="field">
           <span>Límite de subida</span>
-          <select class="input" v-model.number="s.limit_up" @change="save">
-            <option v-for="o in limits" :key="o.v" :value="o.v">{{ o.t }}</option>
-          </select>
-        </label>
-        <label class="field">
+          <Select v-model="s.limit_up" :options="limitOptions" @change="save" />
+        </div>
+        <div class="field">
           <span>Límite de bajada</span>
-          <select class="input" v-model.number="s.limit_down" @change="save">
-            <option v-for="o in limits" :key="o.v" :value="o.v">{{ o.t }}</option>
-          </select>
-        </label>
+          <Select v-model="s.limit_down" :options="limitOptions" @change="save" />
+        </div>
       </div>
       <label class="field">
         <span>Descargas</span>
@@ -74,6 +68,7 @@
 
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
+import Select from '../components/Select.vue'
 import { confirm, pickLocal } from '../lib/dialogs'
 import { api, errorText, type Settings } from '../lib/api'
 import { store, toast } from '../lib/store'
@@ -85,6 +80,8 @@ const limits = [
   { v: 0, t: 'Sin límite' }, { v: 256, t: '256 KB/s' }, { v: 512, t: '512 KB/s' }, { v: 1024, t: '1 MB/s' },
   { v: 2048, t: '2 MB/s' }, { v: 5120, t: '5 MB/s' }, { v: 10240, t: '10 MB/s' }, { v: 20480, t: '20 MB/s' },
 ]
+const limitOptions = limits.map((l) => ({ value: l.v, label: l.t }))
+const parallelOptions = Array.from({ length: 8 }, (_, i) => ({ value: i + 1, label: String(i + 1) }))
 
 async function save() {
   if (!s.value) return

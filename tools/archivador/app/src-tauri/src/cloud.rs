@@ -103,6 +103,12 @@ pub async fn cloud_rename(core: State<'_, Arc<Core>>, space: String, from: Strin
     .await
 }
 
+/// A folder's icon, kept on the folder in the cloud: the web, the phone and other PCs show it too.
+#[tauri::command]
+pub async fn cloud_set_icon(core: State<'_, Arc<Core>>, space: String, path: String, icon: String) -> Result<(), String> {
+    blocking(&core, move |c| c.set_icon(&space, &path, &icon)).await
+}
+
 /// To the space's trash (it can be restored from the web).
 #[tauri::command]
 pub async fn cloud_delete(core: State<'_, Arc<Core>>, space: String, paths: Vec<String>) -> Result<(), String> {

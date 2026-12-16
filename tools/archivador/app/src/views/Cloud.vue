@@ -32,6 +32,7 @@
           <button class="btn" @click="download(true)">Descargar en…</button>
           <button v-if="selected.length === 1" class="btn" @click="makeLink"><Icon name="link" /> Enlace público</button>
           <button v-if="selected.length === 1" class="icon-btn" title="Renombrar" @click="naming = { mode: 'rename', value: selected[0].name }"><Icon name="pencil" /></button>
+          <button v-if="selected.length === 1 && selected[0].is_dir" class="icon-btn" title="Cambiar icono" @click="changeIcon"><Icon name="palette" /></button>
           <button v-if="selected.length === 1" class="icon-btn" title="Ver en la web" @click="openWeb"><Icon name="web" /></button>
           <button class="icon-btn bad" title="Borrar" @click="remove"><Icon name="trash" /></button>
           <button class="icon-btn" title="Quitar la selección" @click="selected = []"><Icon name="x" /></button>
@@ -47,7 +48,10 @@
         <button v-for="(e, i) in shown" :key="e.path" class="row" :class="{ sel: isSel(e) }"
                 @click="click(e, i, $event)" @dblclick="open(e)">
           <span class="ico">
-            <Icon v-if="e.is_dir" name="folder" :size="20" class="folder" />
+            <svg v-if="e.is_dir && folderIcon(e.icon)" class="custom" width="20" height="20" viewBox="0 0 24 24" fill="none"
+                 stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"
+                 :style="{ color: folderIcon(e.icon)!.color, background: tint(folderIcon(e.icon)!.color) }" v-html="folderIcon(e.icon)!.paths" />
+            <Icon v-else-if="e.is_dir" name="folder" :size="20" class="folder" />
             <Icon v-else name="file" :size="20" :style="{ color: fileKind(e.name).color }" />
           </span>
           <span class="name ellipsis">
@@ -106,7 +110,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { confirm, pickLocal } from '../lib/dialogs'
+import { confirm, pickIcon, pickLocal } from '../lib/dialogs'
+import { folderIcon, tint } from '../lib/folderIcons'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import Icon from '../components/Icon.vue'
 import { api, bytes, errorText, fileKind, joinPath, parentPath, when, type Entry, type Space } from '../lib/api'
@@ -235,6 +240,20 @@ async function applyName() {
   }
 }
 
+/** The folder's icon: kept on the folder in the cloud, so the web, the phone and other PCs show it too. */
+async function changeIcon() {
+  const e = selected.value[0]
+  const id = await pickIcon({ title: `Icono de «${e.name}»`, current: e.icon })
+  if (id === null || id === (e.icon || '')) return
+  try {
+    await api.setIcon(space.value, e.path, id)
+    entries.value = entries.value.map((x) => (x.path === e.path ? { ...x, icon: id } : x))
+    selected.value = selected.value.map((x) => (x.path === e.path ? { ...x, icon: id } : x))
+  } catch (err) {
+    toast(errorText(err), true)
+  }
+}
+
 async function makeLink() {
   const e = selected.value[0]
   link.value = { name: e.name, url: '', password: '', busy: true }
@@ -310,6 +329,7 @@ onMounted(async () => {
 .row:hover { background: var(--surface-2); }
 .row.sel { background: var(--accent-soft); }
 .ico { display: grid; place-items: center; }
+.custom { border-radius: 5px; padding: 1px; box-sizing: content-box; margin: -1px; }
 .folder { color: #6366f1; fill: color-mix(in srgb, #6366f1 18%, transparent); }
 .name { font-weight: 600; display: flex; align-items: center; gap: 8px; }
 .tiny { padding: 2px 5px; }

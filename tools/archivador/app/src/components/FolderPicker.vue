@@ -7,9 +7,7 @@
       </header>
       <div class="body">
         <div class="where">
-          <select class="input space" v-model="space" @change="go('/')">
-            <option v-for="s in spaces" :key="s.id" :value="s.id">{{ s.name }}</option>
-          </select>
+          <Select class="space" v-model="space" :options="spaceOptions" @change="go('/')" />
           <nav class="crumbs">
             <button class="crumb" @click="go('/')">{{ spaceName }}</button>
             <template v-for="(c, i) in crumbs" :key="c.path">
@@ -23,7 +21,10 @@
             <Icon name="back" /> <span class="muted">Subir un nivel</span>
           </button>
           <button v-for="f in folders" :key="f.path" class="row" @click="go(f.path)">
-            <Icon name="folder" class="folder" /> <span class="ellipsis">{{ f.name }}</span>
+            <svg v-if="folderIcon(f.icon)" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"
+                 stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" :style="{ color: folderIcon(f.icon)!.color, flex: 'none' }"
+                 v-html="folderIcon(f.icon)!.paths" />
+            <Icon v-else name="folder" class="folder" /> <span class="ellipsis">{{ f.name }}</span>
           </button>
           <p v-if="!loading && !folders.length" class="muted none">No hay carpetas aquí.</p>
           <p v-if="loading" class="muted none">Cargando…</p>
@@ -46,6 +47,8 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
+import Select from './Select.vue'
+import { folderIcon } from '../lib/folderIcons'
 import { api, errorText, joinPath, parentPath, type Entry, type Space } from '../lib/api'
 
 const props = withDefaults(defineProps<{ title: string; subtitle?: string; confirm?: string; startSpace?: string; startPath?: string }>(), { confirm: 'Elegir esta carpeta' })
@@ -53,6 +56,7 @@ defineEmits<{ (e: 'close'): void; (e: 'pick', v: { space: string; spaceName: str
 
 const spaces = ref<Space[]>([])
 const space = ref('')
+const spaceOptions = computed(() => spaces.value.map((s) => ({ value: s.id, label: s.name })))
 const path = ref('/')
 const folders = ref<Entry[]>([])
 const loading = ref(false)

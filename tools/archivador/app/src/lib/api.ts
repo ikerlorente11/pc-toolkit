@@ -6,7 +6,9 @@ export interface Account { url: string; user: string; name: string; lan_url: str
 export interface AccountView { account: Account | null; ok: boolean; lan: boolean; computer: string }
 
 export interface Space { id: string; name: string; kind: 'personal' | 'project' | 'mountpoint'; etag: string; used: number; total: number }
-export interface Entry { path: string; name: string; is_dir: boolean; size: number; mtime: number; etag: string; fileid: string; sha1: string | null; permissions: string }
+export interface Entry { path: string; name: string; is_dir: boolean; size: number; mtime: number; etag: string; fileid: string; sha1: string | null; permissions: string
+  /** a folder's icon (an id of folderIcons.ts), '' for the plain folder */
+  icon?: string }
 export interface Listing { folder: Entry; entries: Entry[] }
 
 export type TransferStatus = 'queued' | 'running' | 'paused' | 'done' | 'failed' | 'cancelled'
@@ -53,6 +55,7 @@ export const api = {
   list: (space: string, path: string) => invoke<Listing>('cloud_list', { space, path }),
   mkdir: (space: string, path: string) => invoke<void>('cloud_mkdir', { space, path }),
   rename: (space: string, from: string, to: string) => invoke<void>('cloud_rename', { space, from, to }),
+  setIcon: (space: string, path: string, icon: string) => invoke<void>('cloud_set_icon', { space, path, icon }),
   remove: (space: string, paths: string[]) => invoke<void>('cloud_delete', { space, paths }),
   link: (space: string, item: string) => invoke<{ url: string; password: string }>('cloud_link', { space, item }),
   webUrl: (item: string) => invoke<string | null>('cloud_web_url', { item }),

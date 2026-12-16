@@ -206,7 +206,7 @@ pub fn run() {
         .manage(shell::Launch(Mutex::new(first_files.clone())))
         .invoke_handler(tauri::generate_handler![
             account::account_get, account::account_connect, account::account_disconnect, account::account_set_lan,
-            cloud::cloud_spaces, cloud::cloud_list, cloud::cloud_mkdir, cloud::cloud_rename, cloud::cloud_delete, cloud::cloud_link,
+            cloud::cloud_spaces, cloud::cloud_list, cloud::cloud_mkdir, cloud::cloud_rename, cloud::cloud_set_icon, cloud::cloud_delete, cloud::cloud_link,
             cloud::cloud_web_url, cloud::cloud_upload, cloud::cloud_download, cloud::downloads_dir,
             transfers::transfers_get, transfers::transfer_pause, transfers::transfer_resume, transfers::transfer_cancel,
             transfers::transfers_pause_all, transfers::transfers_clear, transfers::transfers_retry, transfers::transfers_cancel_all,
