@@ -369,6 +369,9 @@ En su página de ajustes:
   a demanda) donde se quita la marca a las que no se quieren en el PC. Se guardan como ruta desde la raíz de la pareja
   (`/Lectura`, `/Salud/Pruebas`): esa carpeta y lo que tiene dentro, en los dos lados. En «Avanzado» siguen los
   patrones a mano: un nombre sin `/` delante (`node_modules`) vale en cualquier carpeta, y con comodines (`*.bak`).
+- **Iconos de las carpetas de la nube**: con una carpeta seleccionada, el botón de la paleta le pone un icono (Música,
+  Documentos, Imágenes, Lectura…). Se guarda en la propia carpeta de la nube (propiedad WebDAV `icon` del espacio de
+  nombres `http://elarchivador.pistation.dev/ns`), así que lo ven también la web y la app de Android, y otros PC.
 - **Icono en el Explorador** (`folder_icon.rs`): la carpeta del PC de cada pareja lleva el icono de El Archivador, como
   las de OneDrive o MEGA: un `desktop.ini` oculto y de sistema que apunta al icono del exe, y la carpeta marcada de solo
   lectura (lo que hace que el Explorador lo lea; no impide escribir). Se pone al arrancar la pareja y se quita al

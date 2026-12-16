@@ -1,6 +1,6 @@
 {
   "name": "archivador-desktop",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "El Archivador para Windows: sube, baja y sincroniza carpetas con tu Archivador (app de escritorio de PC Toolkit, Tauri 2)",
   "license": "PolyForm-Noncommercial-1.0.0",
