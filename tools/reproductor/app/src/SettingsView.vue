@@ -135,6 +135,12 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.8.11</h3>
+        <ul class="rd-news">
+          <li>Buscador dentro de las listas largas (más de 10 canciones): por título, artista o disco, sin importar tildes ni mayúsculas; cada canción conserva su número y al pulsarla suena la lista entera desde ella.</li>
+          <li>Los discos y artistas de una lista («Añadir también lo que saque», «Elegir discos», el orden) ya no ocupan la página: están en el «⋯» de la lista, en «Discos y artistas».</li>
+          <li>El aviso «No hay letra» con «Generar letra» sale centrado, también en el minirreproductor mediano.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.8.4</h3>
         <ul class="rd-news">
           <li>Karaoke: las notas se llenan mientras las cantas (doradas si salen perfectas), «Ver la nota» en cuanto se acaban, el micro ya no coge ruiditos sueltos y el «uoooo» sin letra no cuenta.</li>
