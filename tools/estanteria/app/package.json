@@ -1,6 +1,6 @@
 {
   "name": "estanteria-desktop",
-  "version": "0.6.13",
+  "version": "0.6.14",
   "private": true,
   "description": "La Estantería para Windows: lee tus cómics y libros de El Archivador (app de escritorio de PC Toolkit, Tauri 2)",
   "license": "PolyForm-Noncommercial-1.0.0",
@@ -17,7 +17,7 @@
     "@tauri-apps/plugin-http": "^2.9.0",
     "@tauri-apps/plugin-opener": "^2.2.6",
     "@tauri-apps/plugin-store": "^2.2.0",
-    "estanteria-viewer": "github:ikerlorente11/estanteria#bb81826736c9fff7c42c24ecc10f4692eb5bd6a8&path:viewer",
+    "estanteria-viewer": "github:ikerlorente11/estanteria#3eaf335e7df671ade1cce8f1e3b9a73dc5931fba&path:viewer",
     "pdfjs-dist": "4.10.38",
     "vue": "^3.5.13"
   },
