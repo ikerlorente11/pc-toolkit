@@ -135,6 +135,10 @@
     <template #about>
       <section class="rd-box">
         <p class="rp-muted rp-small">Versión {{ version || '—' }}.</p>
+        <h3 class="rd-news-h">Novedades de la 0.8.12</h3>
+        <ul class="rd-news">
+          <li>Guardar en este equipo en un toque, aunque no esté en tu nube: en un disco, en cada canción o en un artista, el botón del equipo lo baja a tu nube y lo copia aquí solo en cuanto llega (también si cierras la app). El botón de la nube sigue para bajarlo solo a la nube.</li>
+        </ul>
         <h3 class="rd-news-h">Novedades de la 0.8.11</h3>
         <ul class="rd-news">
           <li>Buscador dentro de las listas largas (más de 10 canciones): por título, artista o disco, sin importar tildes ni mayúsculas; cada canción conserva su número y al pulsarla suena la lista entera desde ella.</li>
