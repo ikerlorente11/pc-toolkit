@@ -1,12 +1,11 @@
-﻿# home.ps1 - Bloque de Partidas en la portada del gestor: cuántos juegos hay guardados y la última copia.
+﻿# home.ps1 - Bloque de Partidas en la portada del gestor: versión y cuántos juegos guarda, con un botón para abrirla.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-$script:HomeSignatures['saves'] = { "$(Get-SavesSignature)|$([datetime]::Now.ToString('yyyyMMddHH'))" }
+$script:PartidasState = Join-Path $env:LOCALAPPDATA 'com.ikerlorente11.partidas\data\state.json'
+$script:HomeSignatures['saves'] = { "$(Get-PartidasVersion)|$(Test-PartidasRunning)|$([IO.File]::GetLastWriteTimeUtc($script:PartidasState).Ticks)" }
 
-$games = @((Get-SavesState).Games | Where-Object { $_.Count })
-$busy  = Get-SavesBusy
-$last  = $games | Sort-Object { ConvertTo-SavesDate $_.Last } -Descending | Select-Object -First 1
+$version = Get-PartidasVersion
 $row = New-Ui @'
 <Grid Margin="36,8,0,0">
   <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
@@ -15,7 +14,7 @@ $row = New-Ui @'
     <TextBlock x:Name="Info" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
   </StackPanel>
   <Button x:Name="Open" Grid.Column="1" Style="{StaticResource SubtleButton}" Padding="8,4" VerticalAlignment="Center"
-          AutomationProperties.Name="Abrir Partidas" ToolTip="Tus juegos, su historial y sus ramas">
+          AutomationProperties.Name="Abrir Partidas" ToolTip="Tus juegos, su historial y sus ajustes">
     <StackPanel Orientation="Horizontal">
       <TextBlock Style="{StaticResource Icon}" Text="&#xE8A7;" FontSize="12"/>
       <TextBlock Text="Abrir" FontSize="12" Margin="6,0,0,0" VerticalAlignment="Center"/>
@@ -23,11 +22,17 @@ $row = New-Ui @'
   </Button>
 </Grid>
 '@
-$row.FindName('Name').Text = if ($games.Count -eq 1) { '1 juego guardado' } elseif ($games) { "$($games.Count) juegos guardados" } else { 'Aún no hay partidas guardadas' }
-$row.FindName('Info').Text = if ($busy) { $busy } elseif (Get-SavesError) { 'La última copia ha fallado: ábrela para ver por qué' }
-                             elseif ($last) { "$($last.Name)  ·  $(Format-SavesDate $last.Last)" } else { 'El primer repaso tarda unos segundos' }
-if (-not $busy -and (Get-SavesError)) { $row.FindName('Info').Foreground = $app.Resources['WarnBrush'] }
-if (-not (Get-PartidasExe)) { $row.FindName('Open').Visibility = 'Collapsed' }
+if ($version) {
+    $row.FindName('Name').Text = "Partidas $version"
+    $games = try { @((Get-Content -LiteralPath $script:PartidasState -Raw -Encoding UTF8 -ErrorAction Stop | ConvertFrom-Json).Games | Where-Object { $_.Count }).Count } catch { 0 }
+    $row.FindName('Info').Text = if (-not (Test-PartidasRunning)) { 'Cerrada: no se guardan las partidas' }
+        elseif ($games) { "$games $(if ($games -eq 1) { 'juego guardado' } else { 'juegos guardados' })" } else { 'En la bandeja' }
+} else {
+    $row.FindName('Name').Text = 'Partidas no está instalada'
+    $row.FindName('Name').Foreground = $app.Resources['WarnBrush']
+    $row.FindName('Info').Text = 'Reinstala la herramienta para instalarla'
+    $row.FindName('Open').Visibility = 'Collapsed'
+}
 $row.FindName('Open').Add_Click({
     param($s, $e)
     $e.Handled = $true   # que no abra la página de la herramienta

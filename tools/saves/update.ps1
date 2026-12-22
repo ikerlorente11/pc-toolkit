@@ -1,5 +1,6 @@
-﻿# update.ps1 - Actualizaciones de la app Partidas ("updates" en tool.json; el contrato está en core\Toolkit.psm1). La
-# última versión es la última release "partidas-v*" de GitHub.
+﻿# update.ps1 - Actualizaciones de la app Partidas ("updates" en tool.json; el contrato está en
+# core\Toolkit.psm1). La última versión es la última release "partidas-v*" de GitHub (una llamada a la API).
+# No cuenta como «en uso»: vive en la bandeja, así que se para, se actualiza y se vuelve a arrancar oculta.
 param(
     [Parameter(Mandatory)][ValidateSet('info', 'latest', 'update')][string]$Action,
     [switch]$Auto
@@ -7,15 +8,25 @@ param(
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
 switch ($Action) {
-    'info'   { [pscustomobject]@{ Installed = Get-PartidasVersion; InUse = Test-PartidasRunning; Elevated = $false } }
-    'latest' { (Get-PartidasLatest).Version }
+    'info' {
+        [pscustomobject]@{ Installed = Get-PartidasVersion; InUse = $false; Elevated = $false }
+    }
+    'latest' {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        (Get-PartidasLatest).Version
+    }
     'update' {
-        if ($Auto -and (Test-PartidasRunning)) { throw 'Partidas está abierta: se actualizará cuando la cierres.' }
+        [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+        $before = Get-PartidasVersion
         Set-ToolStatus 'Descargando e instalando Partidas...'
-        try { Install-Partidas } catch { Write-SavesLog "ERROR al actualizar la app: $($_.Exception.Message)"; throw }
+        try {
+            if (-not (Install-Partidas)) { Write-PartidasLog "Partidas $before ya estaba al día" }
+        } catch {
+            Write-PartidasLog "ERROR al actualizar Partidas: $($_.Exception.Message)"
+            throw
+        }
         Get-PartidasVersion
     }
 }

@@ -1,21 +1,20 @@
 ﻿# engine.ps1 - El motor de Partidas: prepara la configuración de Ludusavi (tiendas y emuladores de este PC), copia,
-# restaura y apunta el resultado en state.json. Lo cargan el vigilante (Saves.ps1) y Action.ps1.
+# restaura y apunta el resultado en state.json. Lo cargan el vigilante (watch.ps1) y action.ps1.
 # Ludusavi (https://github.com/mtkennerly/ludusavi, MIT) sabe dónde guarda cada juego de PC (su lista se actualiza
 # sola) y lleva las versiones: copias completas y, entre ellas, solo lo que cambia.
 
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'common.ps1')
-Import-Module (Join-Path $PSScriptRoot '..\..\core\Toolkit.psm1')
-Import-ToolkitType 'PcToolkit.Saves.Watcher' -Path (Join-Path $PSScriptRoot 'SaveWatcher.cs')
+Import-SavesType 'Partidas.Watcher' (Join-Path $PSScriptRoot 'SaveWatcher.cs')
 . (Join-Path $PSScriptRoot 'systems.ps1')
 . (Join-Path $PSScriptRoot 'timeline.ps1')
 Add-Type -AssemblyName System.Web.Extensions
 
 $EngineDir = Join-Path $script:SavesData 'engine'
 
-# Una sola operación a la vez entre el vigilante y lo que se pide desde el gestor
+# Una sola operación a la vez entre el vigilante y lo que se pide desde la app
 function Invoke-SavesLocked([string]$Text, [scriptblock]$Block, [int]$WaitSec = 600) {
-    $mutex = New-Object Threading.Mutex($false, 'PcToolkit.Saves.Engine')
+    $mutex = New-Object Threading.Mutex($false, "$script:SavesScope.Engine")
     try { $got = $mutex.WaitOne($WaitSec * 1000) } catch [Threading.AbandonedMutexException] { $got = $true }
     if (-not $got) { $mutex.Dispose(); throw 'Partidas sigue ocupada con otra tarea. Prueba en un rato.' }
     try {
@@ -33,10 +32,35 @@ function Set-SavesError([string]$Text) {
     if ($Text) { [IO.File]::WriteAllText($f, $Text); Write-SavesLog "ERROR: $Text" } else { Remove-Item $f -Force -ErrorAction SilentlyContinue }
 }
 
+# Descarga Ludusavi la primera vez (o al cambiar de versión) y comprueba que es exactamente el esperado
+$LudusaviVersion = '0.31.0'
+$LudusaviSha256  = 'f47a8ad8c708f01d2eb124704973beffab205e292f5287a10fc4a101f8d68706'
+function Install-Ludusavi {
+    $mark = Join-Path (Split-Path $script:SavesExe) 'version.txt'
+    if ([IO.File]::Exists($script:SavesExe) -and [IO.File]::Exists($mark) -and [IO.File]::ReadAllText($mark).Trim() -eq $LudusaviVersion) { return }
+    $doing = (Read-SavesJson 'busy.json').Text
+    Set-SavesBusy 'Descargando Ludusavi...'
+    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+    $ProgressPreference = 'SilentlyContinue'
+    $tmp = Join-Path $env:TEMP "partidas-ludusavi-$([guid]::NewGuid().ToString('N'))"
+    [void][IO.Directory]::CreateDirectory($tmp)
+    try {
+        $zip = Join-Path $tmp 'ludusavi.zip'
+        try { Invoke-WebRequest "https://github.com/mtkennerly/ludusavi/releases/download/v$LudusaviVersion/ludusavi-v$LudusaviVersion-win64.zip" -OutFile $zip -UseBasicParsing }
+        catch { throw "No se ha podido descargar Ludusavi, que hace falta para guardar las partidas. ¿Hay internet? ($($_.Exception.Message))" }
+        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $LudusaviSha256) { throw 'La descarga de Ludusavi no es la esperada. No se ha instalado.' }
+        Expand-Archive $zip (Join-Path $tmp 'out')
+        [void][IO.Directory]::CreateDirectory((Split-Path $script:SavesExe))
+        Copy-Item (Join-Path $tmp 'out\ludusavi.exe') $script:SavesExe -Force
+        [IO.File]::WriteAllText($mark, $LudusaviVersion)
+    } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    Set-SavesBusy $doing
+}
+
 # Ejecuta Ludusavi y devuelve su JSON como diccionarios. Con prioridad baja: puede haber un juego abierto.
 # Su entrada va cerrada: si no, espera a que le lleguen nombres de juegos por ella
 function Invoke-Ludusavi([string[]]$Arguments, [switch]$NoJson, [int]$TimeoutSec = 900) {
-    if (-not (Test-Path -LiteralPath $script:SavesExe)) { throw 'Falta Ludusavi. Reinstala la herramienta.' }
+    Install-Ludusavi
     # Leer su lista de juegos (17 MB) le cuesta casi un segundo, y solo hace falta para buscar partidas: con las copias
     # que ya hay se trabaja con una configuración aparte, sin ella
     $all = if ($Arguments[0] -eq 'backup') { @('--config', $EngineDir, '--try-manifest-update') + $Arguments }
@@ -306,7 +330,7 @@ function Invoke-SavesPoint([string]$Key, $Info) {
 # Si el juego está abierto, su nombre: restaurar con él abierto no sirve (lo volvería a guardar encima)
 function Get-OpenGame($Game) {
     $sys = (Get-SavesState).Systems | Where-Object { $_.Id -eq $Game.System } | Select-Object -First 1
-    foreach ($exe in $sys.Exes) { if (Test-ProcessRunning $exe) { return $sys.Name } }
+    foreach ($exe in $sys.Exes) { if (Get-Process $exe -ErrorAction SilentlyContinue) { return $sys.Name } }
     $app = Get-RegValue 'HKCU:\Software\Valve\Steam' 'RunningAppID'
     if ($app) {
         $t = (Get-Launchers | Where-Object { $_.Id -eq 'steam' }).Titles | Where-Object { $_.AppId -eq "$app" } | Select-Object -First 1

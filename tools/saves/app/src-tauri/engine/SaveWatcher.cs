@@ -1,11 +1,11 @@
-// SaveWatcher.cs - Vigila las carpetas de las partidas y apunta qué juego ha cambiado y cuándo. También lee el
+﻿// SaveWatcher.cs - Vigila las carpetas de las partidas y apunta qué juego ha cambiado y cuándo. También lee el
 // título de los PARAM.SFO de las partidas de PlayStation.
 using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Text;
 
-namespace PcToolkit.Saves {
+namespace Partidas {
     public class Watcher : IDisposable {
         public const string NewGame = "*";   // cambio en la carpeta de un emulador que no es de ningún juego conocido
         readonly object gate = new object();

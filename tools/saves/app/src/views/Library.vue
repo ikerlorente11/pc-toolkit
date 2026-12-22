@@ -10,7 +10,7 @@
           <button v-for="t in tags" :key="t.name" :class="{ on: tag === t.name }" @click="(tag = t.name), (platform = '')"><i class="dot" :style="tagStyle(t.name)" />{{ t.name }}<span>{{ t.count }}</span></button>
         </template>
       </nav>
-      <button class="btn ghost conf" @click="toolkit"><Icon name="settings" />Configurar</button>
+      <button class="btn ghost conf" @click="emit('settings')"><Icon name="settings" />Ajustes</button>
     </aside>
 
     <main>
@@ -23,6 +23,7 @@
         <button class="btn" :disabled="!!store.busy" @click="act({ Action: 'scan' }, 'Todas las partidas están guardadas')"><Icon name="refresh" :size="16" />Guardar todo</button>
       </header>
 
+      <p v-if="store.error && !store.busy" class="error">{{ store.error }}</p>
       <div class="scroll">
         <p v-if="!shown.length" class="empty">{{ query ? 'Ningún juego coincide.' : store.busy ? 'Buscando tus partidas…' : 'Todavía no se ha encontrado ninguna partida.' }}</p>
         <section v-for="s in shown" :key="s.name">
@@ -44,14 +45,14 @@
 
 <script setup lang="ts">
 import { computed } from 'vue'
-import { openToolkit, type Game } from '../lib/api'
+import type { Game } from '../lib/api'
 import { fold, plural, tagStyle, when } from '../lib/format'
-import { act, games, store, toast } from '../lib/store'
+import { act, games, store } from '../lib/store'
 import { platform, query, tag } from '../lib/filters'
 import Cover from '../components/Cover.vue'
 import Icon from '../components/Icon.vue'
 
-const emit = defineEmits<{ open: [string] }>()
+const emit = defineEmits<{ open: [string]; settings: [] }>()
 /** the emulators' user profiles are kept too, but they are not games */
 const OTHER = 'Perfiles de los emuladores'
 const playable = computed(() => games.value.filter((g) => g.Kind === 'game'))
@@ -71,7 +72,6 @@ const shown = computed(() => {
   if (!platform.value && !tag.value) list.push({ name: OTHER, games: games.value.filter((g) => g.Kind === 'system' && ok(g)) })
   return list.filter((s) => s.games.length)
 })
-const toolkit = () => openToolkit().catch((e) => toast(String(e), true))
 </script>
 
 <style scoped>
@@ -103,5 +103,6 @@ section h2 span { font-size: 13px; font-weight: 500; color: var(--faint); }
 .card .meta { color: var(--faint); margin-top: 0; }
 .card.off .cover { opacity: .45; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.error { margin: 0; padding: 9px 24px; background: var(--warn-soft); font-size: 13px; }
 .empty { color: var(--muted); padding: 40px 0; text-align: center; }
 </style>

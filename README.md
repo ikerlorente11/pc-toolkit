@@ -531,12 +531,14 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
 
 ### Partidas
 
-- Al instalarla busca las tiendas y los emuladores del PC y hace la primera copia de todas las partidas. Después
-  vigila sus carpetas: cuando las de un juego cambian y llevan 30 segundos quietas, guarda una **versión nueva** (como
-  mucho una cada 30 minutos por juego; se puede elegir). Repasa todo al iniciar sesión, cada 3 horas, al cerrar un
-  juego de Steam y al aparecer un juego nuevo en un emulador.
-- **La app Partidas** (`tools/saves/app`, Tauri 2; botón **Abrir**) enseña los juegos por plataforma. Las carátulas salen de
-  Steam (de su caché, de su web o de los accesos que crea Steam ROM Manager para los emuladores) o de la imagen que elijas.
+- **App independiente** (`tools/saves/app`, Tauri 2): funciona sola, sin PC Toolkit, y sus ajustes están dentro (sistemas,
+  carpeta, cuántas copias y cada cuánto). Aquí solo se instala, se actualiza, arranca con Windows y se abre: con el botón
+  **Abrir** o con **Ctrl + Alt + G**. Vive en la bandeja; al cerrar la ventana sigue guardando.
+- La primera vez busca las tiendas y los emuladores del PC y hace la primera copia de todas las partidas. Después vigila
+  sus carpetas: cuando las de un juego cambian y llevan 30 segundos quietas, guarda una **versión nueva** (como mucho una
+  cada 30 minutos por juego; se puede elegir). Repasa todo al arrancar, cada 3 horas, al cerrar un juego de Steam y al
+  aparecer un juego nuevo en un emulador.
+- Enseña los juegos **por plataforma**. Las carátulas salen de Steam (de su caché, de su web o de los accesos que crea Steam ROM Manager para los emuladores) o de la imagen que elijas.
 - **Línea de tiempo** de cada juego, dibujada como en Git. Cada punto puede llevar nombre, etiquetas (Historia terminada,
   Terminado, 100 %, Antes del jefe... o las tuyas) y una nota. **Guardar punto** hace una copia al momento con su nombre.
 - **Volver a un punto** deja las partidas justo como estaban. Lo de ahora se guarda antes, y lo creado después va a la
@@ -557,15 +559,16 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
 - Si solo se sabe el código de un juego, se le puede cambiar el nombre. Para un juego que no salga, se añade la carpeta
   de sus partidas.
 - Las copias van a `Partidas guardadas`, en tu carpeta de usuario; mejor cámbiala a otro disco o a una carpeta de tu
-  nube. Son `.zip` normales, y los nombres, etiquetas y ramas van al lado, en `.partidas`. Al desinstalar la herramienta
-  se quedan ahí.
-- En PC Toolkit está la configuración: qué sistemas se guardan, dónde, cuántas copias y cada cuánto. La app no copia
-  nada: lee lo que deja la herramienta y le pide los cambios a `Action.ps1`, para que solo escriba uno.
+  nube. Son `.zip` normales, y los nombres, etiquetas y ramas van al lado, en `.partidas`. Al desinstalar la app se
+  quedan ahí.
+- Por dentro: el motor son los scripts de `app/src-tauri/engine` (van en el instalador). `watch.ps1` vigila mientras la app
+  está en marcha y `action.ps1` hace lo que pide la ventana. Ludusavi se descarga la primera vez, con su huella comprobada.
 - El CI compila el instalador cuando cambia `tools/saves/app` y, con una etiqueta `partidas-v<versión>`, lo publica en
   Releases. Para una versión nueva: subir `version` en `src-tauri/tauri.conf.json`, `package.json`, `Cargo.toml` y
   `Cargo.lock`, y etiquetar.
 - Desarrollo: `cd tools/saves/app && pnpm install && pnpm tauri dev` (con `pnpm dev`, en el navegador con juegos inventados).
-  `PCTOOLKIT_SAVES_DATA` y `PARTIDAS_TOOL_DIR` la apuntan a otros datos y a otros scripts.
+  `PARTIDAS_DATA` la lleva a otra carpeta de datos y `PARTIDAS_HIDDEN=1` la arranca sin ventana ni icono, para probar. Ojo:
+  con otros datos, las partidas que encuentra siguen siendo las de verdad.
 
 ### Sonidos de dispositivos
 

@@ -1,16 +1,21 @@
-﻿# Saves.ps1 - Vigilante de Partidas (tarea "PcToolkitSaves"). Repaso completo al arrancar, cada 3 horas, al cerrar un
+﻿# watch.ps1 - Vigilante de Partidas. Lo tiene en marcha la app y se cierra con ella (al acabar lo que esté
+# haciendo). Repaso completo al arrancar, cada 3 horas, al cerrar un
 # juego de Steam y al aparecer algo nuevo en un emulador. Entre medias, copia cada juego cuando cambian sus partidas:
 # al llevar 30 s quietas (que el juego haya terminado de escribir) y, como mucho, una versión cada config.Interval
 # minutos. Lo que quede pendiente se copia al cumplirse, o en el repaso del próximo arranque.
 
+param([int]$Parent)
+
 . (Join-Path $PSScriptRoot 'engine.ps1')
 
-$mutex = New-Object Threading.Mutex($false, 'PcToolkit.Saves')
+$parentProcess = if ($Parent) { try { [Diagnostics.Process]::GetProcessById($Parent) } catch { exit } }
+
+$mutex = New-Object Threading.Mutex($false, "$script:SavesScope.Watch")
 try { if (-not $mutex.WaitOne(0)) { exit } } catch [Threading.AbandonedMutexException] {}
 
 $Quiet    = 30     # segundos sin cambios antes de copiar
 $ScanGap  = 10     # minutos entre repasos completos pedidos por un cambio
-$watcher  = New-Object PcToolkit.Saves.Watcher
+$watcher  = New-Object Partidas.Watcher
 $pending  = @{}    # clave -> último cambio (UTC)
 $lastRun  = @{}    # clave -> última copia (UTC)
 $stamp    = $null
@@ -31,7 +36,7 @@ function Update-Watch {
 }
 
 Write-SavesLog 'Vigilante iniciado'
-while ($true) {
+while (-not $parentProcess -or -not $parentProcess.HasExited) {
     try {
         $now = [datetime]::UtcNow
         # Otro proceso (o este) ha cambiado los juegos o la configuración

@@ -1,31 +1,41 @@
-//! Partidas for Windows: the window over what PC Toolkit's «Partidas» tool keeps (tools/saves). The tool finds the
-//! games, watches their saves and copies them; this app shows them and asks for changes.
+//! Partidas for Windows: finds the games' saves, keeps a history of them and shows it. It lives in the tray.
 //!
-//! - It reads the tool's files (state.json, history/, busy.json, error.txt) and never writes them.
-//! - Every change goes through the tool's Action.ps1, one at a time, so that there is a single writer.
+//! - engine/: the scripts (PowerShell) that find the games and copy and restore their saves. `watch.ps1` runs while the
+//!   app does; every change the window asks for goes through `action.ps1`. They leave what the window shows in the data
+//!   folder (state.json, history/, busy.json, error.txt), which this side only reads.
 //! - covers.rs: the covers, from Steam (also the ones Steam ROM Manager put for the emulators) or a chosen image.
+//! - updater.rs: new versions. PC Toolkit is not needed; with it, its task starts the app instead of the app itself.
 
 mod covers;
+mod updater;
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::Mutex;
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
-use tauri::{AppHandle, Emitter, Manager};
+use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, WindowEvent};
+use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
-fn local() -> PathBuf {
-    PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("PcToolkit")
-}
-/// The tool's data (the same variable as its scripts, for testing against another folder).
+/// The data folder: the app's, or another for testing.
 pub fn data() -> PathBuf {
-    std::env::var("PCTOOLKIT_SAVES_DATA").map(PathBuf::from).unwrap_or_else(|_| local().join("data").join("saves"))
+    let own = || PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("com.ikerlorente11.partidas").join("data");
+    std::env::var("PARTIDAS_DATA").map(PathBuf::from).unwrap_or_else(|_| own())
 }
-/// The tool's scripts.
-fn tool() -> PathBuf {
-    std::env::var("PARTIDAS_TOOL_DIR").map(PathBuf::from).unwrap_or_else(|_| local().join("app").join("tools").join("saves"))
+/// Started by a test: no window, and nothing left in Windows.
+fn testing() -> bool {
+    std::env::var_os("PARTIDAS_HIDDEN").is_some()
+}
+static ENGINE: OnceLock<PathBuf> = OnceLock::new();
+/// One of the engine's scripts, ready to run without a window.
+fn script(name: &str) -> Command {
+    let mut c = hidden("powershell.exe");
+    c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(ENGINE.get().expect("the engine's folder").join(name)).env("PARTIDAS_DATA", data());
+    c
 }
 
 pub fn read_json(path: &Path) -> Option<Value> {
@@ -57,12 +67,38 @@ fn library() -> Value {
     let state = read_json(&d.join("state.json")).unwrap_or(json!({}));
     let config = read_json(&d.join("config.json")).unwrap_or(json!({}));
     json!({
-        "installed": tool().join("Action.ps1").exists(),
         "games": state["Games"],
         "lastScan": state["LastScan"],
         "ignored": config["Ignored"],
         "off": config["Off"],
+        "error": fs::read_to_string(data().join("error.txt")).ok().map(|t| t.trim_start_matches('\u{feff}').trim().to_string()).filter(|t| !t.is_empty()),
     })
+}
+
+/// What can be chosen, with the engine's defaults (engine/common.ps1, Get-SavesConfig).
+#[tauri::command(async)]
+fn settings(app: AppHandle) -> Value {
+    let config = read_json(&data().join("config.json")).unwrap_or(json!({}));
+    let state = read_json(&data().join("state.json")).unwrap_or(json!({}));
+    let folder = config["Folder"].as_str().filter(|f| !f.is_empty()).map(String::from)
+        .unwrap_or_else(|| format!("{}\\Partidas guardadas", std::env::var("USERPROFILE").unwrap_or_default()));
+    json!({
+        "folder": folder,
+        "versions": config["Versions"].as_i64().filter(|n| *n > 0).unwrap_or(50),
+        "interval": config["Interval"].as_i64().filter(|n| *n > 0).unwrap_or(30),
+        "emuFolders": config["EmuFolders"],
+        "custom": config["Custom"],
+        "systems": state["Systems"],
+        "autostart": app.autolaunch().is_enabled().unwrap_or(false),
+        "managed": updater::managed(),
+        "version": app.package_info().version.to_string(),
+    })
+}
+
+#[tauri::command(async)]
+fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
+    let a = app.autolaunch();
+    if on { a.enable() } else { a.disable() }.map_err(|e| e.to_string())
 }
 
 /// What the tool is doing now (a scan, a copy), if its process is still there.
@@ -90,25 +126,22 @@ fn history(file: String) -> Result<Value, String> {
     Ok(read_json(&data().join("history").join(format!("{id}.json"))).unwrap_or(json!({ "Versions": [], "Branches": [] })))
 }
 
+/// One change at a time. The settings apart: they do not have to wait for a scan to finish.
 static ACTIONS: Mutex<()> = Mutex::new(());
+static SETTINGS: Mutex<()> = Mutex::new(());
 
-/// Asks the tool for a change and waits for it. The error is the tool's own text.
+/// Asks the engine for a change and waits for it. The error is the engine's own text.
 #[tauri::command(async)]
 fn request(request: Value) -> Result<(), String> {
-    let _one = ACTIONS.lock().unwrap_or_else(|e| e.into_inner());
-    let script = tool().join("Action.ps1");
-    if !script.exists() {
-        return Err("Falta la herramienta Partidas de PC Toolkit. Instálala desde su panel.".into());
-    }
+    let which = match request["Action"].as_str() {
+        Some("set" | "list" | "custom" | "ignore" | "rename" | "folder") => &SETTINGS,
+        _ => &ACTIONS,
+    };
+    let _one = which.lock().unwrap_or_else(|e| e.into_inner());
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let name = format!("request-app-{stamp}.json");
     fs::write(data().join(&name), request.to_string()).map_err(|e| e.to_string())?;
-    let out = hidden("powershell.exe")
-        .args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
-        .args(["-Request", &name])
-        .output()
-        .map_err(|e| e.to_string())?;
+    let out = script("action.ps1").args(["-Request", &name]).output().map_err(|e| e.to_string())?;
     let _ = fs::remove_file(data().join(&name));
     if out.status.success() {
         return Ok(());
@@ -126,21 +159,63 @@ fn open_dir(path: String) -> Result<(), String> {
     Command::new("explorer.exe").arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// PC Toolkit's panel, where the tool is configured.
 #[tauri::command(async)]
-fn open_toolkit() -> Result<(), String> {
-    let app = local().join("app");
-    let manager = app.join("manager").join("PcToolkit.ps1");
-    if !manager.exists() {
-        return Err("PC Toolkit no está instalado.".into());
-    }
-    Command::new("wscript.exe").arg(app.join("core").join("run-hidden.vbs")).arg(manager).arg("-Show").spawn().map(|_| ()).map_err(|e| e.to_string())
+fn open_log() -> Result<(), String> {
+    Command::new("notepad.exe").arg(data().join("Saves.log")).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
-/// Tells the page when the tool has changed something.
+/// Keeps the watcher running. It closes by itself when this process ends, once it has finished what it was doing (so
+/// it is never cut in the middle of a copy).
+fn keep_watcher() {
+    loop {
+        let _ = script("watch.ps1").args(["-Parent", &std::process::id().to_string()]).status();
+        std::thread::sleep(Duration::from_secs(10));
+    }
+}
+
+fn show(app: &AppHandle) {
+    if testing() {
+        return;
+    }
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+fn tray(app: &tauri::App) -> tauri::Result<()> {
+    let menu = Menu::with_items(app, &[
+        &MenuItem::with_id(app, "open", "Abrir Partidas", true, None::<&str>)?,
+        &MenuItem::with_id(app, "scan", "Guardar todo ahora", true, None::<&str>)?,
+        &PredefinedMenuItem::separator(app)?,
+        &MenuItem::with_id(app, "quit", "Salir (deja de guardar)", true, None::<&str>)?,
+    ])?;
+    TrayIconBuilder::with_id("tray")
+        .icon(app.default_window_icon().cloned().expect("the app's icon"))
+        .tooltip("Partidas")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| match e.id().as_ref() {
+            "open" => show(app),
+            "scan" => {
+                std::thread::spawn(|| request(json!({ "Action": "scan" })));
+            }
+            _ => app.exit(0),
+        })
+        .on_tray_icon_event(|tray, e| {
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                show(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// Tells the page when the engine has changed something.
 fn watch(app: AppHandle) {
     let stamp = || -> Vec<Option<SystemTime>> {
-        ["state.json", "busy.json", "config.json"].iter().map(|f| fs::metadata(data().join(f)).and_then(|m| m.modified()).ok()).collect()
+        ["state.json", "busy.json", "config.json", "error.txt"].iter().map(|f| fs::metadata(data().join(f)).and_then(|m| m.modified()).ok()).collect()
     };
     let mut last = stamp();
     loop {
@@ -154,30 +229,61 @@ fn watch(app: AppHandle) {
 }
 
 pub fn run() {
-    tauri::Builder::default()
-        .plugin(tauri_plugin_single_instance::init(|app, _, _| {
-            if let Some(w) = app.get_webview_window("main") {
-                let _ = w.unminimize();
-                let _ = w.set_focus();
+    let start_hidden = std::env::args().any(|a| a == "--hidden");
+    let mut builder = tauri::Builder::default();
+    if !testing() {
+        // a second launch (the Start menu, PC Toolkit) goes to the one already running
+        builder = builder.plugin(tauri_plugin_single_instance::init(|app, argv, _| {
+            if !argv.iter().any(|a| a == "--hidden") {
+                show(app);
             }
-        }))
+        }));
+    }
+    builder
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .plugin(tauri_plugin_dialog::init())
-        .setup(|app| {
+        .manage(updater::Updater::default())
+        .setup(move |app| {
+            // (without the \\?\ of long paths, which PowerShell does not take)
+            let engine = app.path().resource_dir()?.join("engine").to_string_lossy().trim_start_matches(r"\\?\").to_string();
+            let _ = ENGINE.set(PathBuf::from(engine));
+            let first = !data().exists();
             let dir = data().join("covers");
-            let _ = fs::create_dir_all(&dir);
+            fs::create_dir_all(&dir)?;
             app.asset_protocol_scope().allow_directory(&dir, false)?;
-            // The window starts hidden (tauri.conf.json); the tests leave it so, to work without getting in the way
-            if std::env::var_os("PARTIDAS_HIDDEN").is_none() {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.show();
-                    let _ = w.set_focus();
-                }
+
+            // starts with Windows from the first run (with PC Toolkit, its task starts it instead)
+            if first && !testing() && !cfg!(debug_assertions) && !updater::managed() {
+                let _ = app.autolaunch().enable();
             }
+            if !testing() {
+                tray(app)?;
+            }
+            if !start_hidden {
+                show(app.handle());
+            }
+            std::thread::spawn(keep_watcher);
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![library, busy, history, request, open_dir, open_toolkit, covers::cover, covers::set_cover, covers::known_titles])
-        .run(tauri::generate_context!())
-        .expect("error while running Partidas");
+        .on_window_event(|window, event| {
+            // closing the window leaves it in the tray, still saving
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            library, busy, history, settings, set_autostart, request, open_dir, open_log,
+            covers::cover, covers::set_cover, covers::known_titles, updater::update_check, updater::update_install
+        ])
+        .build(tauri::generate_context!())
+        .expect("error while running Partidas")
+        .run(|app, event| {
+            // a new version downloaded and not installed yet installs on closing
+            if let tauri::RunEvent::Exit = event {
+                updater::on_exit(app);
+            }
+        });
 }

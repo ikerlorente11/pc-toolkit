@@ -2,7 +2,7 @@ import { computed, reactive } from 'vue'
 import * as api from './api'
 
 export const store = reactive({
-  ready: false, installed: true, games: [] as api.Game[], ignored: [] as string[], off: [] as string[], lastScan: null as string | null,
+  ready: false, error: null as string | null, update: null as string | null, games: [] as api.Game[], ignored: [] as string[], off: [] as string[], lastScan: null as string | null,
   busy: null as string | null, covers: {} as Record<string, string | null>, toast: null as { text: string; bad: boolean } | null, rev: 0
 })
 export const games = computed(() => store.games.filter((g) => !store.off.includes(g.System)))
@@ -16,7 +16,7 @@ export function toast(text: string, bad = false) {
 
 export async function load() {
   const l = await api.library()
-  Object.assign(store, { installed: l.installed, games: l.games, ignored: l.ignored, off: l.off, lastScan: l.lastScan, busy: await api.busy(), ready: true })
+  Object.assign(store, { error: l.error, games: l.games, ignored: l.ignored, off: l.off, lastScan: l.lastScan, busy: await api.busy(), ready: true })
   store.rev++
   void loadCovers()
 }
@@ -60,6 +60,16 @@ export async function start() {
     wait = window.setTimeout(() => void load(), 150)
   })
   await load()
-  // the tool's process may have died without saying it had finished
+  // new versions: a minute after opening and every six hours
+  const check = () => void api.checkUpdate().then((u) => (store.update = u.ready)).catch(() => {})
+  setTimeout(() => { check(); setInterval(check, 6 * 36e5) }, 6e4)
+  // the engine's process may have died without saying it had finished
   setInterval(async () => { if (store.busy) store.busy = await api.busy() }, 3000)
+}
+
+/** A scan for what has just changed in the settings, once for several changes in a row. */
+let scan = 0
+export function scanSoon() {
+  clearTimeout(scan)
+  scan = window.setTimeout(() => void act({ Action: 'scan' }), 1200)
 }

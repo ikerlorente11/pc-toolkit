@@ -97,7 +97,7 @@ function Get-SfoSaves([string]$Dir) {
         $name = $null
         foreach ($g in $_.Group) {
             $sfo = Get-ChildItem $g -Recurse -Filter 'param.sfo' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if ($sfo) { $name = [PcToolkit.Saves.Sfo]::Read($sfo.FullName, [string[]]('MAINTITLE', 'TITLE')) }
+            if ($sfo) { $name = [Partidas.Sfo]::Read($sfo.FullName, [string[]]('MAINTITLE', 'TITLE')) }
             if ($name) { break }
         }
         New-Save $_.Name $name $_.Group
@@ -177,8 +177,8 @@ $EmulatorTypes = @(
            $dirs = if (Test-Path -LiteralPath "$d\config.json") { [regex]::Matches([IO.File]::ReadAllText("$d\config.json"), '"([A-Za-z]:[^"]+)"') | ForEach-Object { $_.Groups[1].Value -replace '\\\\', '\' } }
            $titles = @{}
            foreach ($sfo in ($dirs | ForEach-Object { Get-SubDirs $_ } | ForEach-Object { "$_\sce_sys\param.sfo" })) {
-               $id = [PcToolkit.Saves.Sfo]::Read($sfo, [string[]]@('TITLE_ID'))
-               if ($id) { $titles[$id] = [PcToolkit.Saves.Sfo]::Read($sfo, [string[]]@('TITLE')) }
+               $id = [Partidas.Sfo]::Read($sfo, [string[]]@('TITLE_ID'))
+               if ($id) { $titles[$id] = [Partidas.Sfo]::Read($sfo, [string[]]@('TITLE')) }
            }
            foreach ($g in (@(Get-SubDirs "$d\home" | ForEach-Object { "$_\savedata" }) + @(Get-SubDirs "$d\savedata") | ForEach-Object { Get-SfoSaves $_ })) {
                if ($titles[$g.Id]) { $g.Name = $titles[$g.Id] }

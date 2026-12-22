@@ -22,8 +22,15 @@ const history: History = {
   ]
 }
 export function answer(cmd: string, args?: Record<string, unknown>): unknown {
-  if (cmd === 'library') return { installed: true, games, lastScan: ago(0.2), ignored: [], off: [] } satisfies Library
+  if (cmd === 'library') return { error: null, games, lastScan: ago(0.2), ignored: [], off: [] } satisfies Library
   if (cmd === 'history') return history
+  if (cmd === 'settings') return {
+    folder: 'E:\\Partidas guardadas', versions: 50, interval: 30, emuFolders: [], custom: [{ Name: 'Mi juego', Path: 'D:\\Juegos\\Mi juego\\saves' }], autostart: true, managed: false, version: '0.1.0',
+    systems: [
+      { Id: 'steam', Name: 'Steam', Kind: 'store', Detail: 'C:\\Program Files (x86)\\Steam' }, { Id: 'epic', Name: 'Epic Games', Kind: 'store', Detail: 'C:\\Program Files\\Epic Games' },
+      { Id: 'emu|PS2', Name: 'PCSX2', Console: 'PS2', Kind: 'emulator', Detail: 'G:\\Emuladores\\PS2\\PCSX2' }, { Id: 'emu|Switch 2', Name: 'Eglantine', Console: 'Switch 2', Kind: 'emulator', Detail: 'G:\\Emuladores\\Switch2\\Eglantine' }
+    ]
+  }
   if (cmd === 'known_titles') return ['Astro Bot', 'Donkey Kong Bananza']
   if (cmd === 'cover') return ({ Balatro: '2379780', Celeste: '504230', 'Stardew Valley': '413150', 'Nine Sols': '1809540' } as Record<string, string>)[args!.name as string]?.replace(/.*/, (id) => id && `https://shared.steamstatic.com/store_item_assets/steam/apps/${id}/library_600x900.jpg`) ?? null
   return null

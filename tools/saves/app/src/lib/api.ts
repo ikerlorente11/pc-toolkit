@@ -12,7 +12,12 @@ export interface Version {
 }
 export interface Branch { Id: string; Name: string; From: string | null }
 export interface History { Versions: Version[]; Branches: Branch[]; At: string | null; Active: string }
-export interface Library { installed: boolean; games: Game[]; lastScan: string | null; ignored: string[]; off: string[] }
+export interface Library { games: Game[]; lastScan: string | null; ignored: string[]; off: string[]; error: string | null }
+export interface System { Id: string; Name: string; Kind: 'store' | 'emulator'; Console?: string; Detail: string }
+export interface Settings {
+  folder: string; versions: number; interval: number; emuFolders: string[]; custom: { Name: string; Path: string }[]; systems: System[]
+  autostart: boolean; managed: boolean; version: string
+}
 
 export type Request =
   | { Action: 'scan' }
@@ -22,6 +27,11 @@ export type Request =
   | { Action: 'branch'; Key: string; Branch: string; Name: string }
   | { Action: 'ignore'; Key: string; On: boolean }
   | { Action: 'rename'; Key: string; Name: string }
+  | { Action: 'set'; Name: 'Versions' | 'Interval'; Value: number }
+  | { Action: 'list'; List: 'Off' | 'EmuFolders'; Value: string; On: boolean }
+  | { Action: 'custom'; On: true; Path: string }
+  | { Action: 'custom'; On: false; Name: string }
+  | { Action: 'folder'; Folder: string }
 
 const real = '__TAURI_INTERNALS__' in window
 const call = async <T>(cmd: string, args?: Record<string, unknown>): Promise<T> =>
@@ -40,7 +50,19 @@ export async function history(g: Game): Promise<History> {
 export const busy = () => call<string | null>('busy')
 export const request = (r: Request) => call<void>('request', { request: r })
 export const openDir = (path: string) => call<void>('open_dir', { path })
-export const openToolkit = () => call<void>('open_toolkit')
+export const openLog = () => call<void>('open_log')
+export const setAutostart = (on: boolean) => call<void>('set_autostart', { on })
+export async function settings(): Promise<Settings> {
+  const s = await call<Settings>('settings')
+  return { ...s, emuFolders: list(s.emuFolders), custom: list(s.custom), systems: list(s.systems) }
+}
+export interface Update { current: string; latest: string | null; ready: string | null }
+export const checkUpdate = () => call<Update>('update_check')
+export const installUpdate = () => call<void>('update_install')
+export async function pickFolder(title: string, start?: string): Promise<string | null> {
+  const { open } = await import('@tauri-apps/plugin-dialog')
+  return open({ title, directory: true, defaultPath: start })
+}
 export const knownTitles = () => call<string[]>('known_titles')
 export const setCover = (g: Game, path: string | null) => call<void>('set_cover', { file: g.History, path })
 export async function cover(g: Game): Promise<string | null> {

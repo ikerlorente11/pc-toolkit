@@ -113,8 +113,6 @@ input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; m
 .modal footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 .toast { position: fixed; z-index: 30; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: min(620px, calc(100vw - 40px)); padding: 9px 8px 9px 16px; border-radius: 11px; background: var(--text); color: var(--bg); box-shadow: 0 8px 28px rgba(0, 0, 0, .3); }
 .toast .icon-btn { color: inherit; background: none; } .toast.bad { background: var(--danger-soft); color: var(--danger); }
-.missing { height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 24px; }
-.missing h1 { margin: 6px 0 0; font-size: 20px; } .missing p { max-width: 420px; margin: 0 0 8px; color: var(--muted); line-height: 1.5; }
 .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(1turn); } }
 @media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } .card .cover { transition: none !important; } }

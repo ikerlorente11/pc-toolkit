@@ -1,39 +1,17 @@
-﻿# install.ps1 - Instala Partidas (lo llaman el instalador global y el gestor): descarga Ludusavi, comprueba que es
-# exactamente la versión esperada, instala la app y registra la tarea del vigilante.
+﻿# install.ps1 - Instala la herramienta Partidas (lo llaman el instalador global y el gestor).
+# Descarga la última release de la app y la instala para el usuario actual (sin permisos de administrador).
+# La tarea la arranca oculta en la bandeja al iniciar sesión (y al activar la herramienta).
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '..\..\core\Toolkit.psm1')
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-$Version = '0.31.0'
-$Sha256  = 'f47a8ad8c708f01d2eb124704973beffab205e292f5287a10fc4a101f8d68706'
+Set-ToolStatus 'Descargando e instalando Partidas...'
+if (-not (Install-Partidas)) { Write-PartidasLog "Partidas $(Get-PartidasVersion) ya estaba al día" }
 
-$bin  = Split-Path $script:SavesExe
-$mark = Join-Path $bin 'version.txt'
-if (-not (Test-Path $script:SavesExe) -or -not (Test-Path $mark) -or (Get-Content $mark -Raw).Trim() -ne $Version) {
-    Set-ToolStatus 'Descargando Ludusavi...'
-    [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-    $ProgressPreference = 'SilentlyContinue'
-    $tmp = Join-Path $env:TEMP "pctoolkit-ludusavi-$([guid]::NewGuid().ToString('N'))"
-    New-Item -ItemType Directory $tmp | Out-Null
-    try {
-        $zip = Join-Path $tmp 'ludusavi.zip'
-        Invoke-WebRequest "https://github.com/mtkennerly/ludusavi/releases/download/v$Version/ludusavi-v$Version-win64.zip" -OutFile $zip -UseBasicParsing
-        if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $Sha256) { throw 'La descarga de Ludusavi no es la esperada. No se ha instalado.' }
-        Expand-Archive $zip (Join-Path $tmp 'out')
-        New-Item -ItemType Directory -Force $bin | Out-Null
-        Copy-Item (Join-Path $tmp 'out\ludusavi.exe') $script:SavesExe -Force
-        Set-Content $mark $Version
-    } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
-}
-
-Set-ToolStatus 'Instalando la app Partidas...'
-[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
-# Sin la app, las partidas se guardan igual: se podrá instalar luego desde su página
-try { Install-Partidas } catch { Write-SavesLog "ERROR al instalar la app: $($_.Exception.Message)"; if (-not (Get-PartidasExe)) { Write-Warning "La app Partidas no se ha podido instalar: $($_.Exception.Message)" } }
-
-Register-ScheduledTask -TaskName 'PcToolkitSaves' -Force `
-    -Action (New-HiddenTaskAction (Join-Path $PSScriptRoot 'Saves.ps1')) `
-    -Trigger (New-ScheduledTaskTrigger -AtLogOn -User (Get-CurrentUserId)) `
-    -Settings (New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)) `
-    -Description 'PC Toolkit: guarda las partidas de los juegos con historial' | Out-Null
+$user     = Get-CurrentUserId
+$action   = New-HiddenTaskAction (Join-Path $PSScriptRoot 'Partidas.ps1')
+$trigger  = New-ScheduledTaskTrigger -AtLogOn -User $user
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Minutes 1)
+Register-ScheduledTask -TaskName 'PcToolkitSaves' -Action $action -Trigger $trigger -Settings $settings `
+    -Description 'PC Toolkit: arranca Partidas oculto en la bandeja para que siga guardando tus partidas' -Force | Out-Null
