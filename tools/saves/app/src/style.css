@@ -1,0 +1,120 @@
+/* Partidas: the family's look (El Archivador), with a green of its own. Light or dark, like Windows. */
+@import '@fontsource-variable/plus-jakarta-sans/index.css';
+
+:root {
+  --bg: #f5f6f8;
+  --surface: #ffffff;
+  --surface-2: #f3f4f7;
+  --surface-3: #eceef2;
+  --text: #1c1f26;
+  --muted: #5c6270;
+  --faint: #9097a3;
+  --line: #e3e5ea;
+  --accent: #17694a;
+  --accent-soft: #e0f1e9;
+  --accent-text: #0d4630;
+  --on-accent: #ffffff;
+  --ok: #18837b;
+  --ok-soft: #dff2ef;
+  --warn: #b7791f;
+  --warn-soft: #fbf0dc;
+  --danger: #c92a2a;
+  --danger-soft: #fbe4e4;
+  --shadow: 0 1px 2px rgba(28, 31, 38, .05), 0 4px 16px rgba(28, 31, 38, .05);
+  --radius: 12px;
+  color-scheme: light;
+  font-family: 'Plus Jakarta Sans Variable', 'Plus Jakarta Sans', 'Segoe UI', system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--text);
+  background: var(--bg);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16171b;
+    --surface: #1e2026;
+    --surface-2: #23252c;
+    --surface-3: #2b2e36;
+    --text: #eceef3;
+    --muted: #a3a9b6;
+    --faint: #737a88;
+    --line: #2f323b;
+    --accent: #63d29b;
+    --accent-soft: #1d3a2e;
+    --accent-text: #c6f3da;
+    --on-accent: #06291a;
+    --ok: #4cc2b5;
+    --ok-soft: #173530;
+    --warn: #f0b955;
+    --warn-soft: #3a2e17;
+    --danger: #ff7a7a;
+    --danger-soft: #3d1d1f;
+    --shadow: 0 1px 2px rgba(0, 0, 0, .3), 0 4px 16px rgba(0, 0, 0, .25);
+    color-scheme: dark;
+  }
+}
+
+* { box-sizing: border-box; }
+html, body, #app { height: 100%; margin: 0; }
+body { overflow: hidden; user-select: none; -webkit-font-smoothing: antialiased; }
+input, textarea, select { user-select: text; }
+
+button { font: inherit; color: inherit; }
+a { color: var(--accent); }
+
+.btn {
+  display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 9px;
+  border: 1px solid var(--line); background: var(--surface); cursor: pointer; font-weight: 600; white-space: nowrap;
+  transition: background .12s, border-color .12s;
+}
+.btn:hover:not(:disabled) { background: var(--surface-2); }
+.btn:disabled { opacity: .5; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { filter: brightness(1.06); background: var(--accent); }
+.btn.danger { color: var(--danger); }
+.btn.small { height: 28px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover:not(:disabled) { background: var(--surface-3); }
+.icon-btn {
+  display: inline-grid; place-items: center; width: 30px; height: 30px; border-radius: 8px; border: 0; background: transparent;
+  color: var(--muted); cursor: pointer;
+}
+.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+
+.field { display: grid; gap: 6px; }
+.field > span { font-weight: 600; font-size: 13px; }
+.field small { color: var(--muted); font-size: 12px; line-height: 1.45; }
+.input, select.input, textarea.input {
+  height: 38px; padding: 0 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); color: var(--text);
+  font: inherit; outline: none; width: 100%;
+}
+textarea.input { height: auto; padding: 8px 12px; resize: vertical; }
+.input:focus { border-color: var(--accent); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.input:focus-visible, .search input:focus-visible { outline: none; }
+input[type=checkbox] { accent-color: var(--accent); width: 15px; height: 15px; margin: 1px 0 0; flex: none; }
+.link { border: 0; background: none; padding: 0; color: var(--accent); font-weight: 600; cursor: pointer; }
+.icon { flex: none; }
+
+.tag { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: 99px; font-size: 11.5px; font-weight: 600; white-space: nowrap; background: hsl(var(--h) var(--s) 90%); color: hsl(var(--h) var(--s) 26%); }
+.tag.pick { height: 26px; cursor: pointer; background: none; color: var(--muted); border: 1px solid var(--line); }
+.tag.pick.on { background: hsl(var(--h) var(--s) 90%); color: hsl(var(--h) var(--s) 26%); border-color: transparent; }
+.dot { width: 9px; height: 9px; border-radius: 50%; background: hsl(var(--h) var(--s) 50%); }
+@media (prefers-color-scheme: dark) {
+  .tag, .tag.pick.on { background: hsl(var(--h) var(--s) 20%); color: hsl(var(--h) var(--s) 80%); }
+  .tag.pick:not(.on) { background: none; color: var(--muted); }
+}
+
+.veil { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; background: rgba(0, 0, 0, .45); }
+.modal { width: min(440px, calc(100vw - 40px)); padding: 22px; border-radius: 14px; background: var(--surface); box-shadow: 0 16px 50px rgba(0, 0, 0, .35); display: grid; gap: 14px; }
+.modal h2 { margin: 0; font-size: 18px; }
+.modal p { margin: 0; line-height: 1.5; color: var(--muted); } .modal p b { color: var(--text); }
+.modal .hint { font-size: 12.5px; }
+.modal footer { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
+.toast { position: fixed; z-index: 30; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; max-width: min(620px, calc(100vw - 40px)); padding: 9px 8px 9px 16px; border-radius: 11px; background: var(--text); color: var(--bg); box-shadow: 0 8px 28px rgba(0, 0, 0, .3); }
+.toast .icon-btn { color: inherit; background: none; } .toast.bad { background: var(--danger-soft); color: var(--danger); }
+.missing { height: 100%; display: grid; place-content: center; justify-items: center; gap: 12px; text-align: center; padding: 24px; }
+.missing h1 { margin: 6px 0 0; font-size: 20px; } .missing p { max-width: 420px; margin: 0 0 8px; color: var(--muted); line-height: 1.5; }
+.spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid var(--line); border-top-color: var(--accent); animation: spin .8s linear infinite; }
+@keyframes spin { to { transform: rotate(1turn); } }
+@media (prefers-reduced-motion: reduce) { .spin { animation-duration: 3s; } .card .cover { transition: none !important; } }

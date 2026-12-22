@@ -4,11 +4,11 @@ name: CI
 # La app de escritorio de La Estantería (tools/estanteria/app, Tauri) se compila en Windows cuando cambia y, con una
 # etiqueta estanteria-v*, se publica su instalador en Releases, que es lo que instala la herramienta. Igual El Puntero
 # (tools/puntero/app, etiqueta puntero-v*), El Reproductor (tools/reproductor/app, etiqueta reproductor-v*) y El Archivador
-# (tools/archivador/app, etiqueta archivador-v*).
+# (tools/archivador/app, etiqueta archivador-v*) y Partidas (tools/saves/app, etiqueta partidas-v*).
 on:
   push:
     branches: [main]
-    tags: ["estanteria-v*", "puntero-v*", "reproductor-v*", "archivador-v*"]
+    tags: ["estanteria-v*", "puntero-v*", "reproductor-v*", "archivador-v*", "partidas-v*"]
     # Solo documentación: no lanza el CI (los lunes y a mano se ejecuta todo igualmente)
     paths-ignore: ["**.md", "docs/**", ".claude/**", "LICENSE"]
   pull_request:
@@ -31,6 +31,7 @@ jobs:
         puntero-app: ['tools/puntero/app/**']
         reproductor-app: ['tools/reproductor/app/**']
         archivador-app: ['tools/archivador/app/**']
+        partidas-app: ['tools/saves/app/**']
   estanteria-app:
     name: La Estantería (Windows)
     needs: changes
@@ -255,3 +256,56 @@ jobs:
           gh release download "${{ github.ref_name }}" -p '*setup.exe' -D "$d" -R ${{ github.repository }}
           cp "$d"/*setup.exe "$d/ElArchivador-Setup.exe"
           gh release upload descargas "$d/ElArchivador-Setup.exe" --clobber -R ${{ github.repository }}
+
+  partidas-app:
+    name: Partidas (Windows)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.changed), 'partidas-app') || startsWith(github.ref, 'refs/tags/partidas-v')
+    runs-on: windows-latest
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: tools/saves/app
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.17.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: tools/saves/app/src-tauri
+      - run: pnpm install --no-frozen-lockfile
+      - run: cargo test --lib
+        working-directory: tools/saves/app/src-tauri
+      # Sin etiqueta solo compila (comprueba que el instalador sale); con etiqueta partidas-v* publica la release.
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: tools/saves/app
+          tagName: ${{ startsWith(github.ref, 'refs/tags/partidas-v') && github.ref_name || '' }}
+          releaseName: ${{ startsWith(github.ref, 'refs/tags/partidas-v') && format('Partidas {0}', github.ref_name) || '' }}
+          releaseBody: "Instalador de la app de escritorio Partidas (el historial de las partidas guardadas de tus juegos). La herramienta de PC Toolkit lo instala sola; también se puede ejecutar a mano."
+          releaseDraft: false
+          prerelease: false
+      # La release de la app no puede quedarse como «Latest»: releases/latest/download/PCToolkit-Setup.exe
+      # (el enlace de descarga del gestor) apunta siempre a la última release de PC Toolkit (vX.Y.Z).
+      # Y su instalador, copiado con nombre fijo a la release «descargas» (prerelease: nunca «Latest», y los
+      # actualizadores buscan su etiqueta <app>-v*): el enlace de descarga directa de la web,
+      # releases/download/descargas/<Nombre>-Setup.exe, siempre da la última versión.
+      - if: startsWith(github.ref, 'refs/tags/partidas-v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        shell: bash
+        run: |
+          v=$(gh release list -R ${{ github.repository }} -L 100 --json tagName,createdAt --jq '[.[] | select(.tagName | test("^v[0-9]"))] | sort_by(.createdAt) | last | .tagName')
+          gh release edit "$v" --latest -R ${{ github.repository }}
+          d=$(mktemp -d)
+          gh release download "${{ github.ref_name }}" -p '*setup.exe' -D "$d" -R ${{ github.repository }}
+          cp "$d"/*setup.exe "$d/Partidas-Setup.exe"
+          gh release upload descargas "$d/Partidas-Setup.exe" --clobber -R ${{ github.repository }}

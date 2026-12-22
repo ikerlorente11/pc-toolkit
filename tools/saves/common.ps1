@@ -145,3 +145,56 @@ function script:Format-SavesDate($When) {
     if ($days -eq 0) { "Hoy, $($d.ToString('H:mm'))" } elseif ($days -eq 1) { "Ayer, $($d.ToString('H:mm'))" }
     else { $d.ToString('d MMM yyyy, H:mm', [Globalization.CultureInfo]'es-ES') }
 }
+
+# --- La app Partidas (app\, Tauri) ---
+# El CI de PC Toolkit publica su instalador en las releases con etiqueta "partidas-v<versión>". Se instala para el
+# usuario actual, en %LOCALAPPDATA%\Partidas.
+
+function script:Get-PartidasExe {
+    $e = Get-ItemProperty 'HKCU:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Partidas' -ErrorAction SilentlyContinue
+    foreach ($dir in @($(if ($e.InstallLocation) { $e.InstallLocation.Trim('"') }), (Join-Path $env:LOCALAPPDATA 'Partidas'))) {
+        if ($dir -and [IO.File]::Exists((Join-Path $dir 'partidas.exe'))) { return (Join-Path $dir 'partidas.exe') }
+    }
+}
+function script:Get-PartidasVersion {
+    $exe = Get-PartidasExe
+    if ($exe) { ((Get-Item $exe).VersionInfo.ProductVersion -split '\.')[0..2] -join '.' }
+}
+function script:Test-PartidasRunning { [bool](Get-Process partidas -ErrorAction SilentlyContinue) }
+function script:Start-Partidas {
+    $exe = Get-PartidasExe
+    if (-not $exe) { throw 'La app Partidas no está instalada. Reinstala la herramienta.' }
+    Start-Process $exe
+}
+
+# La última release de la app. Las de todas las apps del repo van mezcladas: se recorren por páginas
+function script:Get-PartidasLatest {
+    $release = $null
+    for ($page = 1; -not $release -and $page -le 10; $page++) {
+        $releases = @((Invoke-RestMethod "https://api.github.com/repos/ikerlorente11/pc-toolkit/releases?per_page=100&page=$page" -UseBasicParsing) | ForEach-Object { $_ })
+        $release = $releases | Where-Object { $_.tag_name -like 'partidas-v*' -and -not $_.draft } | Select-Object -First 1
+        if ($releases.Count -lt 100) { break }
+    }
+    if (-not $release) { throw 'No hay ninguna release de la app Partidas todavía.' }
+    $asset = $release.assets | Where-Object { $_.name -like '*setup.exe' } | Select-Object -First 1
+    if (-not $asset) { throw "La release $($release.tag_name) no trae instalador." }
+    [pscustomobject]@{ Version = $release.tag_name -replace '^partidas-v', ''; Url = $asset.browser_download_url; Name = $asset.name }
+}
+
+# Descarga e instala (o actualiza) la app en silencio. Solo hacia arriba
+function script:Install-Partidas {
+    $latest = Get-PartidasLatest
+    $current = Get-PartidasVersion
+    if ($current -and [version]$current -ge [version]$latest.Version) { return }
+    [void][IO.Directory]::CreateDirectory($script:SavesData)
+    $setup = Join-Path $script:SavesData $latest.Name
+    Invoke-WebRequest $latest.Url -OutFile $setup -UseBasicParsing
+    $wasRunning = Test-PartidasRunning
+    Get-Process partidas -ErrorAction SilentlyContinue | Stop-Process -Force
+    $p = Start-Process $setup -ArgumentList '/S', '/currentuser' -PassThru -Wait
+    Remove-Item $setup -ErrorAction SilentlyContinue
+    if ($p.ExitCode -ne 0) { throw "El instalador de Partidas terminó con el código $($p.ExitCode)." }
+    if (-not (Get-PartidasExe)) { throw 'No se encuentra Partidas después de instalarla.' }
+    Write-SavesLog "App Partidas $($latest.Version) instalada"
+    if ($wasRunning) { Start-Partidas }
+}

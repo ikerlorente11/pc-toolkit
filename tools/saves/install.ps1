@@ -1,5 +1,5 @@
 ﻿# install.ps1 - Instala Partidas (lo llaman el instalador global y el gestor): descarga Ludusavi, comprueba que es
-# exactamente la versión esperada y registra la tarea del vigilante.
+# exactamente la versión esperada, instala la app y registra la tarea del vigilante.
 
 $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '..\..\core\Toolkit.psm1')
@@ -26,6 +26,11 @@ if (-not (Test-Path $script:SavesExe) -or -not (Test-Path $mark) -or (Get-Conten
         Set-Content $mark $Version
     } finally { Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue }
 }
+
+Set-ToolStatus 'Instalando la app Partidas...'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# Sin la app, las partidas se guardan igual: se podrá instalar luego desde su página
+try { Install-Partidas } catch { Write-SavesLog "ERROR al instalar la app: $($_.Exception.Message)"; if (-not (Get-PartidasExe)) { Write-Warning "La app Partidas no se ha podido instalar: $($_.Exception.Message)" } }
 
 Register-ScheduledTask -TaskName 'PcToolkitSaves' -Force `
     -Action (New-HiddenTaskAction (Join-Path $PSScriptRoot 'Saves.ps1')) `

@@ -1,22 +1,15 @@
-﻿# settings.ps1 - Página de Partidas en el gestor. Vista principal: los juegos encontrados, los sistemas (tiendas y
-# emuladores) y las opciones. Al pulsar un juego se abre su subpágina con el historial, para volver a una versión.
-# Lo que tarda (copiar, restaurar...) lo hace Action.ps1 en otro proceso; la página se repinta sola al terminar.
+﻿# settings.ps1 - Configuración de Partidas en el gestor: los sistemas (tiendas y emuladores) que se guardan, dónde van
+# las copias y cuántas. Los juegos, su historial y sus ramas se ven en la app Partidas (app\).
+# Lo que tarda lo hace Action.ps1 en otro proceso; la página se repinta sola al terminar.
 
 . (Join-Path $PSScriptRoot 'common.ps1')
 
-if ($first) { $script:SavesGame = $null; $script:SavesFilter = ''; $script:SavesAll = $false }
 $script:PageSignature = { Get-SavesSignature }
 
 function script:Request-Saves([hashtable]$Request) {
     if (Get-SavesBusy) { throw 'Espera a que termine lo que está haciendo ahora.' }
     Start-SavesAction $Request
     Update-Page
-}
-# Añade o quita un valor de una lista de la configuración (Off, Ignored, EmuFolders)
-function script:Set-SavesListItem([string]$List, [string]$Value, [bool]$In) {
-    $items = @((Get-SavesConfig)[$List] | Where-Object { $_ -ne $Value })
-    if ($In) { $items += $Value }
-    Set-SavesSetting $List $items
 }
 function script:Select-SavesFolder([string]$Text, [string]$Start) {
     Add-Type -AssemblyName System.Windows.Forms
@@ -71,176 +64,20 @@ function script:Add-SavesStatus($Panel) {
     }
 }
 
-# --- Un juego: su historial ---
-
-function script:New-SavesVersionRow($Game, $Version, [bool]$Newest) {
-    $row = New-Ui @'
-<Border Style="{StaticResource Card}">
-  <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel VerticalAlignment="Center" Margin="0,0,8,0">
-      <TextBlock x:Name="T" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis"/>
-      <TextBlock x:Name="D" Style="{StaticResource Caption}"/>
-    </StackPanel>
-    <Button x:Name="Lock" Grid.Column="1" Style="{StaticResource IconButton}" Margin="0,0,4,0"/>
-    <Button x:Name="Back" Grid.Column="2" Style="{StaticResource SubtleButton}" Content="Volver a esta"/>
-  </Grid>
-</Border>
-'@
-    $date = Format-SavesDate $Version.When
-    $row.FindName('T').Text = $date
-    $row.FindName('D').Text = (@($(if ($Newest) { 'La más reciente' }), (Format-SavesSize $Version.Bytes), $(if ($Version.Locked) { 'protegida' }), $Version.Comment) | Where-Object { $_ }) -join '  ·  '
-    $lock = $row.FindName('Lock')
-    $lock.Content = [string][char]$(if ($Version.Locked) { 0xE72E } else { 0xE785 })
-    $lock.ToolTip = if ($Version.Locked) { 'Protegida: no se borra nunca. Pulsa para dejar de protegerla' } else { 'Proteger: no se borrará aunque haya muchas más nuevas' }
-    if ($Version.Locked) { $lock.Foreground = $app.Resources['AccentBrush'] }
-    [Windows.Automation.AutomationProperties]::SetName($lock, "$(if ($Version.Locked) { 'Dejar de proteger' } else { 'Proteger' }) la del $date")
-    $lock.Tag = @{ Action = $(if ($Version.Locked) { 'unlock' } else { 'lock' }); Key = $Game.Key; Version = $Version.Id }
-    $lock.Add_Click({ param($s, $e) Invoke-Safe { Request-Saves $s.Tag } })
-    $back = $row.FindName('Back')
-    [Windows.Automation.AutomationProperties]::SetName($back, "Volver a la del $date")
-    $back.Tag = @{ Action = 'restore'; Key = $Game.Key; Version = $Version.Id }
-    # Dos pulsaciones, como al desinstalar
-    $back.Add_Click({
-        param($s, $e)
-        if ($s.Content -eq 'Volver a esta') { $s.Content = '¿Seguro? Pulsa otra vez'; $s.Foreground = $app.Resources['WarnBrush']; return }
-        Invoke-Safe { Request-Saves $s.Tag }
-    })
-    $row
-}
-
-function script:New-SavesGamePage($Game) {
-    $panel = New-Ui '<StackPanel/>'
-    $c = Get-SavesConfig
-    $info = New-Hint "$($Game.Label)$(if ($Game.Count) { "  ·  $($Game.Count) $(if ($Game.Count -eq 1) { 'versión' } else { 'versiones' }), $(Format-SavesSize $Game.Bytes)" })"
-    $info.Margin = '4,4,0,8'
-    [void]$panel.Children.Add($info)
-    Add-SavesStatus $panel
-
-    $buttons = New-Ui '<StackPanel Orientation="Horizontal" Margin="0,0,0,8"/>'
-    [void]$buttons.Children.Add((New-SavesButton 'Guardar ahora' { param($k) Request-Saves @{ Action = 'backup'; Key = $k } } $Game.Key 'AccentButton'))
-    if (@($Game.Dirs)[0]) { [void]$buttons.Children.Add((New-SavesButton 'Ver partidas' { param($d) Start-Process explorer.exe "`"$d`"" } @($Game.Dirs)[0])) }
-    if ($Game.Path) { [void]$buttons.Children.Add((New-SavesButton 'Ver copias' { param($d) Start-Process explorer.exe "`"$($d -replace '/', '\')`"" } $Game.Path)) }
-    [void]$panel.Children.Add($buttons)
-
-    [void]$panel.Children.Add((New-ToggleRow 'Guardar este juego' 'Si lo quitas, no se hacen más copias; las que ya hay se quedan.' ($c.Ignored -notcontains $Game.Key) {
-        param($k, $on) Set-SavesListItem 'Ignored' $k (-not $on)
-    } $Game.Key))
-
-    [void]$panel.Children.Add((New-SectionHeader 'Historial' 'Cierra el juego antes de volver a una versión. La partida de ahora se guarda primero, así que se puede deshacer. Si luego Steam pregunta por la nube, elige los archivos de este PC.'))
-    $history = @(Get-SavesHistory $Game.Key)
-    if (-not $history) { [void]$panel.Children.Add((New-Hint 'Todavía no hay ninguna versión.')) }
-    $max = if ($script:SavesAll) { $history.Count } else { 20 }
-    for ($i = 0; $i -lt [Math]::Min($max, $history.Count); $i++) { [void]$panel.Children.Add((New-SavesVersionRow $Game $history[$i] ($i -eq 0))) }
-    if ($history.Count -gt $max) {
-        [void]$panel.Children.Add((New-SavesButton "Ver las $($history.Count - $max) más antiguas" { $script:SavesAll = $true; Update-Page } $null))
-    }
-
-    # Nombre: de algunos emuladores solo se sabe el código del juego
-    [void]$panel.Children.Add((New-SectionHeader 'Nombre'))
-    $name = New-Ui @'
-<Grid Margin="0,0,0,8">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-  <TextBox x:Name="Box" Style="{StaticResource Input}" AutomationProperties.Name="Nombre del juego"/>
-  <Button x:Name="Save" Grid.Column="1" Style="{StaticResource SubtleButton}" Content="Cambiar" Margin="8,0,0,0"/>
-</Grid>
-'@
-    $name.FindName('Box').Text = $Game.Name
-    $save = $name.FindName('Save')
-    $save.Tag = @{ Box = $name.FindName('Box'); Key = $Game.Key }
-    $save.Add_Click({ param($s, $e) Invoke-Safe { Rename-SavesGame $s.Tag.Key $s.Tag.Box.Text } })
-    [void]$panel.Children.Add($name)
-    $panel
-}
-
-function script:Rename-SavesGame([string]$Key, [string]$Name) {
-    $Name = $Name.Trim()
-    if (-not $Name) { return }
-    if (Get-SavesBusy) { throw 'Espera a que termine lo que está haciendo ahora.' }
-    $names = @{}
-    $old = (Get-SavesConfig).Names
-    if ($old) { $old.PSObject.Properties | ForEach-Object { $names[$_.Name] = $_.Value } }
-    $names[$Key] = $Name
-    Set-SavesSetting 'Names' $names
-    $s = Read-SavesJson 'state.json'
-    foreach ($g in $s.Games) { if ($g.Key -eq $Key) { $g.Name = $Name } }
-    Write-SavesJson 'state.json' $s
-    Update-Page
-}
-
-# --- Lista de juegos ---
-
-function script:Open-SavesGame([string]$Key) { $script:SavesGame = $Key; $script:SavesAll = $false; Update-Page }
-
-function script:New-SavesGameRow($Game, [bool]$Ignored) {
-    $row = New-Ui @'
-<Button Style="{StaticResource CardButton}">
-  <Grid>
-    <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-    <StackPanel Margin="0,0,12,0">
-      <TextBlock x:Name="T" Style="{StaticResource Body}" TextTrimming="CharacterEllipsis"/>
-      <TextBlock x:Name="D" Style="{StaticResource Caption}" TextWrapping="NoWrap" TextTrimming="CharacterEllipsis"/>
-    </StackPanel>
-    <TextBlock Grid.Column="1" Style="{StaticResource Icon}" Text="&#xE76C;" FontSize="11" Foreground="{StaticResource SubBrush}"/>
-  </Grid>
-</Button>
-'@
-    $row.FindName('T').Text = $Game.Name
-    $row.FindName('D').Text = "$($Game.Label)  ·  " + $(if ($Ignored) { 'no se guarda' } elseif ($Game.Last) { "$(Format-SavesDate $Game.Last)$(if ($Game.Count -gt 1) { "  ·  $($Game.Count) versiones" })" } else { 'sin copias' })
-    [Windows.Automation.AutomationProperties]::SetName($row, "$($Game.Name), $($Game.Label)")
-    $row.Tag = $Game.Key
-    $row.Add_Click({ param($s, $e) Invoke-Safe { Open-SavesGame $s.Tag } })
-    $row
-}
-
-function script:Update-SavesList {
-    $list = $script:SavesListPanel
-    $list.Children.Clear()
-    $c = Get-SavesConfig
-    $state = Get-SavesState
-    $f = $script:SavesFilter.Trim()
-    $games = @($state.Games | Where-Object { $c.Off -notcontains $_.System -and (-not $f -or "$($_.Name) $($_.Label)".IndexOf($f, [StringComparison]::CurrentCultureIgnoreCase) -ge 0) } |
-        Sort-Object @{ Expression = { if ($_.Last) { (ConvertTo-SavesDate $_.Last).ToString('yyyyMMddHHmm') } else { '' } }; Descending = $true }, Name)
-    if (-not $games) { [void]$list.Children.Add((New-Hint $(if ($f) { 'Ningún juego coincide.' } else { 'Todavía no se ha encontrado ninguna partida.' }))); return }
-    $max = if ($f -or $script:SavesAll) { $games.Count } else { 8 }
-    foreach ($g in ($games | Select-Object -First $max)) { [void]$list.Children.Add((New-SavesGameRow $g ($c.Ignored -contains $g.Key))) }
-    if ($games.Count -gt $max) { [void]$list.Children.Add((New-SavesButton "Ver los $($games.Count) juegos" { $script:SavesAll = $true; Update-Page } $null)) }
-}
-
 $cfg   = Get-SavesConfig
 $state = Get-SavesState
 
-if ($script:SavesGame) {
-    $game = $state.Games | Where-Object { $_.Key -eq $script:SavesGame } | Select-Object -First 1
-    if ($game) {
-        $script:ToolSubPage = @{ Title = $game.Name; Back = { $script:SavesGame = $null; $script:SavesAll = $false } }
-        New-SavesGamePage $game
-        return
-    }
-    $script:SavesGame = $null
-}
-
 $panel = New-Ui '<StackPanel/>'
 
-# 1. Juegos
+# 1. La app
 $total = ($state.Games | Measure-Object Bytes -Sum).Sum
-$detail = if ($state.LastScan) { "Pulsa un juego para ver su historial y volver a una versión. Último repaso: $((Format-SavesDate $state.LastScan).ToLower())  ·  $(Format-SavesSize $total) en total." } else { 'El primer repaso tarda unos segundos.' }
-[void]$panel.Children.Add((New-SectionHeader 'Juegos' $detail))
+$detail = if ($state.LastScan) { "Tus juegos, su historial, sus ramas y volver a cualquier punto. Último repaso: $((Format-SavesDate $state.LastScan).ToLower())  ·  $(@($state.Games | Where-Object Count).Count) juegos, $(Format-SavesSize $total)." } else { 'El primer repaso tarda unos segundos.' }
+[void]$panel.Children.Add((New-SectionHeader 'Partidas' $detail))
 Add-SavesStatus $panel
-$bar = New-Ui @'
-<Grid Margin="0,0,0,8">
-  <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-  <TextBox x:Name="Filter" Style="{StaticResource Input}" Tag="Buscar juego o consola" AutomationProperties.Name="Buscar juego"/>
-  <Button x:Name="Scan" Grid.Column="1" Style="{StaticResource AccentButton}" Content="Guardar todo ahora" Margin="8,0,0,0"/>
-</Grid>
-'@
-$bar.FindName('Scan').Add_Click({ param($s, $e) Invoke-Safe { Request-Saves @{ Action = 'scan' } } })
-$bar.FindName('Filter').Text = $script:SavesFilter
-$bar.FindName('Filter').Add_TextChanged({ param($s, $e) Invoke-Safe { $script:SavesFilter = $s.Text; Update-SavesList } })
-[void]$panel.Children.Add($bar)
-$script:SavesListPanel = New-Ui '<StackPanel/>'
-[void]$panel.Children.Add($script:SavesListPanel)
-Update-SavesList
+$open = New-Ui '<StackPanel Orientation="Horizontal" Margin="0,0,0,8"/>'
+if (Get-PartidasExe) { [void]$open.Children.Add((New-SavesButton 'Abrir Partidas' { Start-Partidas } $null 'AccentButton')) }
+[void]$open.Children.Add((New-SavesButton 'Guardar todo ahora' { Request-Saves @{ Action = 'scan' } } $null))
+[void]$panel.Children.Add($open)
 
 # 2. Sistemas
 [void]$panel.Children.Add((New-SectionHeader 'Sistemas' 'Lo que se ha encontrado en este PC. Quita los que no quieras guardar.'))
@@ -289,7 +126,7 @@ $add = New-Ui '<StackPanel Orientation="Horizontal" Margin="0,0,0,8"/>'
     $p = Select-SavesFolder 'Carpeta para las copias de las partidas (se lleva allí el historial que ya hay)' (Get-SavesConfig).Folder
     if ($p) { Request-Saves @{ Action = 'folder'; Folder = $p } }
 } $null))
-[void]$panel.Children.Add((New-SectionHeader 'Versiones de cada juego' 'Las más antiguas se borran solas, menos las protegidas.'))
+[void]$panel.Children.Add((New-SectionHeader 'Versiones de cada juego' 'Las más antiguas se borran solas. Las que tienen nombre, etiqueta o nota se quedan.'))
 foreach ($n in 20, 50, 100, 200) {
     [void]$panel.Children.Add((New-ChoiceRow "Al menos $n" '' ($cfg.Versions -eq $n) { param($v) Set-SavesSetting 'Versions' $v; Update-Page } $n -Compact))
 }

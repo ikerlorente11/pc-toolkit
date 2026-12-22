@@ -4,10 +4,11 @@
   "icon": "E81C",
   "summary": "Historial de tus partidas guardadas",
   "category": "Juegos",
-  "description": "Guarda solo las partidas de tus juegos, con historial, para poder volver a cualquiera. Encuentra las de Steam, Epic, Ubisoft, GOG, EA, Xbox y las de los emuladores que tengas, y hace una copia nueva cada vez que cambian. Antes de volver a una versión anterior guarda la actual, así que siempre se puede deshacer.",
-  "installNote": "Descarga Ludusavi (código abierto, 13 MB) de GitHub, sin permisos de administrador. Si la desinstalas, las copias de tus partidas se quedan en su carpeta.",
+  "description": "Guarda solo las partidas de tus juegos, con historial, para poder volver a cualquiera. Se ven en su propia app: los juegos por plataforma, con carátulas, y cada uno con su línea de tiempo, donde poner nombres y etiquetas a los puntos y crear ramas para probar otros caminos. Encuentra las partidas de Steam, Epic, Ubisoft, GOG, EA, Xbox y las de los emuladores que tengas, y hace una copia nueva cada vez que cambian. Antes de volver a una versión anterior guarda la actual, así que siempre se puede deshacer.",
+  "installNote": "Descarga de GitHub la app Partidas y Ludusavi (código abierto, 13 MB), sin permisos de administrador. Si la desinstalas, las copias de tus partidas se quedan en su carpeta.",
   "task": "PcToolkitSaves",
   "startup": "task", "startupDetail": "Vigila tus partidas guardadas y copia las que cambian.",
   "process": "saves\\\\Saves\\.ps1",
-  "log": "Saves.log"
+  "log": "Saves.log",
+  "updates": true
 }

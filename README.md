@@ -31,7 +31,7 @@ piden permisos de administrador, una vez.
 | **El Archivador** | App de escritorio de tu nube ([El Archivador](https://github.com/ikerlorente11/el_archivador)), como la de MEGA: sube y baja archivos y carpetas rápido (arrastrándolos a la ventana o con **Enviar a › El Archivador**), con una cola que se pausa y reanuda lo que se cortó, y mantiene sincronizadas entre tus PC y la nube las carpetas que elijas (en los dos sentidos, solo subir o solo bajar). En casa va por la red local. Enlaces públicos con contraseña. Un clic en su icono de la bandeja abre un panel con cómo va todo, lo último que se ha subido y bajado y el almacenamiento. |
 | **Keyboard Sound** | Reproduce un sonido al pulsar cada tecla. Varios sonidos, volumen propio (sin tocar el del sistema), campo de prueba y opción de iniciar con Windows. |
 | **LocalSend** | Pasa archivos entre el PC, el móvil y otros ordenadores de la red local, sin cuenta ni Internet, con [LocalSend](https://localsend.org). Lo deja en la bandeja para recibir y lo añade al menú **Enviar a** del Explorador. |
-| **Partidas** | Guarda solo las partidas de tus juegos, con historial, para volver a cualquiera: las de Steam, Epic, Ubisoft, GOG, EA y Xbox y las de tus emuladores (PS1 a PS5, PSP, Vita, Switch, GameCube, Wii, 3DS, RetroArch...). Los encuentra ella y hace una copia nueva cuando cambian. |
+| **Partidas** | Guarda solo las partidas de tus juegos, con historial: las de Steam, Epic, Ubisoft, GOG, EA y Xbox y las de tus emuladores (PS1 a PS5, PSP, Vita, Switch, GameCube, Wii, 3DS, RetroArch...). En su app, los juegos por plataforma con sus carátulas y, en cada uno, su línea de tiempo: vuelve a cualquier punto, ponle nombre y etiquetas (Terminado, 100 %...) y crea ramas para probar otro camino sin perder el que llevas. |
 | **Sonidos de dispositivos** | Cambia los sonidos de Windows al conectar y desconectar un dispositivo (USB...) por otros de una biblioteca: espada, Discord, Windows XP, globo, memes... Al desactivarla vuelven los de Windows. |
 | **Traductor** | Con **Ctrl + Alt + T** abre una ventana para traducir palabras o textos entre más de 35 idiomas, con detección automática del idioma, traducción mientras escribes y copia con una tecla. |
 
@@ -535,11 +535,18 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
   vigila sus carpetas: cuando las de un juego cambian y llevan 30 segundos quietas, guarda una **versión nueva** (como
   mucho una cada 30 minutos por juego; se puede elegir). Repasa todo al iniciar sesión, cada 3 horas, al cerrar un
   juego de Steam y al aparecer un juego nuevo en un emulador.
-- **Volver a una versión**: pulsa el juego, elige la fecha y **Volver a esta**. Antes guarda la partida de ahora, así
-  que se puede deshacer, y lo creado después de esa versión va a la papelera. No deja hacerlo con el emulador o el
-  juego de Steam abierto. Si Steam pregunta luego por la nube, elige los archivos de este PC.
-- **Historial**: al menos 20, 50, 100 o 200 versiones por juego (la mayoría solo ocupa lo que ha cambiado). El candado
-  **protege** una para que no se borre nunca.
+- **La app Partidas** (`tools/saves/app`, Tauri 2; botón **Abrir**) enseña los juegos por plataforma. Las carátulas salen de
+  Steam (de su caché, de su web o de los accesos que crea Steam ROM Manager para los emuladores) o de la imagen que elijas.
+- **Línea de tiempo** de cada juego, dibujada como en Git. Cada punto puede llevar nombre, etiquetas (Historia terminada,
+  Terminado, 100 %, Antes del jefe... o las tuyas) y una nota. **Guardar punto** hace una copia al momento con su nombre.
+- **Volver a un punto** deja las partidas justo como estaban. Lo de ahora se guarda antes, y lo creado después va a la
+  papelera. No deja hacerlo con el emulador o el juego de Steam abierto. Si Steam pregunta luego por la nube, elige los
+  archivos de este PC.
+- **Ramas**: si vuelves a un punto que tiene más copias detrás, lo que juegues desde ahí va a una rama nueva y lo otro se
+  queda. **Crear rama desde aquí** lo hace desde cualquier punto. Para pasar de una a otra, pulsa su nombre arriba.
+- **Cuántas se guardan**: al menos 20, 50, 100 o 200 por juego (la mayoría solo ocupa lo que ha cambiado). No se borran nunca
+  las que tienen nombre, etiqueta o nota, las marcadas con «No borrar nunca», el final de cada rama ni los puntos de los
+  que salen.
 - **Juegos de PC**: los encuentra [Ludusavi](https://github.com/mtkennerly/ludusavi) (MIT), con una lista de dónde guarda
   cada juego que se actualiza sola. También salen los desinstalados que dejaron sus partidas.
 - **Emuladores**: PCSX2, DuckStation, RPCS3, shadPS4, KytyPS5, SharpEmu, Eden, Eglantine, Citron, Sudachi, Suyu, yuzu,
@@ -550,7 +557,15 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
 - Si solo se sabe el código de un juego, se le puede cambiar el nombre. Para un juego que no salga, se añade la carpeta
   de sus partidas.
 - Las copias van a `Partidas guardadas`, en tu carpeta de usuario; mejor cámbiala a otro disco o a una carpeta de tu
-  nube. Son `.zip` normales. Al desinstalar la herramienta se quedan ahí.
+  nube. Son `.zip` normales, y los nombres, etiquetas y ramas van al lado, en `.partidas`. Al desinstalar la herramienta
+  se quedan ahí.
+- En PC Toolkit está la configuración: qué sistemas se guardan, dónde, cuántas copias y cada cuánto. La app no copia
+  nada: lee lo que deja la herramienta y le pide los cambios a `Action.ps1`, para que solo escriba uno.
+- El CI compila el instalador cuando cambia `tools/saves/app` y, con una etiqueta `partidas-v<versión>`, lo publica en
+  Releases. Para una versión nueva: subir `version` en `src-tauri/tauri.conf.json`, `package.json`, `Cargo.toml` y
+  `Cargo.lock`, y etiquetar.
+- Desarrollo: `cd tools/saves/app && pnpm install && pnpm tauri dev` (con `pnpm dev`, en el navegador con juegos inventados).
+  `PCTOOLKIT_SAVES_DATA` y `PARTIDAS_TOOL_DIR` la apuntan a otros datos y a otros scripts.
 
 ### Sonidos de dispositivos
 
