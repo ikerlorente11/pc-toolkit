@@ -59,6 +59,30 @@ function script:Set-SavesSetting([string]$Name, $Value) {
     Write-SavesJson 'config.json' $c
 }
 
+# Añade o quita un valor de una lista de la configuración (Off, Ignored, EmuFolders)
+function script:Set-SavesListItem([string]$List, [string]$Value, [bool]$In) {
+    $items = @((Get-SavesConfig)[$List] | Where-Object { $_ -ne $Value })
+    if ($In) { $items += $Value }
+    Set-SavesSetting $List $items
+}
+
+# No hacer más copias de un juego (o volver a hacerlas)
+function script:Set-SavesIgnored([string]$Key, [bool]$On) { Set-SavesListItem 'Ignored' $Key $On }
+
+# Nombre puesto a mano: de algunos emuladores solo se sabe el código del juego
+function script:Rename-SavesGame([string]$Key, [string]$Name) {
+    $Name = $Name.Trim()
+    if (-not $Name) { return }
+    $names = @{}
+    $old = (Get-SavesConfig).Names
+    if ($old) { $old.PSObject.Properties | ForEach-Object { $names[$_.Name] = $_.Value } }
+    $names[$Key] = $Name
+    Set-SavesSetting 'Names' $names
+    $s = Read-SavesJson 'state.json'
+    foreach ($g in $s.Games) { if ($g.Key -eq $Key) { $g.Name = $Name } }
+    Write-SavesJson 'state.json' $s
+}
+
 function script:Get-SavesState {
     $s = Read-SavesJson 'state.json'
     @{ LastScan = $s.LastScan; Systems = @($s.Systems | Where-Object { $_ }); Games = @($s.Games | Where-Object { $_ }) }

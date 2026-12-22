@@ -8,6 +8,7 @@ $ErrorActionPreference = 'Stop'
 Import-Module (Join-Path $PSScriptRoot '..\..\core\Toolkit.psm1')
 Import-ToolkitType 'PcToolkit.Saves.Watcher' -Path (Join-Path $PSScriptRoot 'SaveWatcher.cs')
 . (Join-Path $PSScriptRoot 'systems.ps1')
+. (Join-Path $PSScriptRoot 'timeline.ps1')
 Add-Type -AssemblyName System.Web.Extensions
 
 $EngineDir = Join-Path $script:SavesData 'engine'
@@ -36,7 +37,10 @@ function Set-SavesError([string]$Text) {
 # Su entrada va cerrada: si no, espera a que le lleguen nombres de juegos por ella
 function Invoke-Ludusavi([string[]]$Arguments, [switch]$NoJson, [int]$TimeoutSec = 900) {
     if (-not (Test-Path -LiteralPath $script:SavesExe)) { throw 'Falta Ludusavi. Reinstala la herramienta.' }
-    $all = @('--config', $EngineDir, '--try-manifest-update') + $Arguments
+    # Leer su lista de juegos (17 MB) le cuesta casi un segundo, y solo hace falta para buscar partidas: con las copias
+    # que ya hay se trabaja con una configuración aparte, sin ella
+    $all = if ($Arguments[0] -eq 'backup') { @('--config', $EngineDir, '--try-manifest-update') + $Arguments }
+           else { @('--config', (Update-LiteConfig), '--no-manifest-update') + $Arguments }
     $psi = New-Object Diagnostics.ProcessStartInfo $script:SavesExe
     $psi.Arguments = ($all | ForEach-Object { '"' + ($_ -replace '(\\*)"', '$1$1\"' -replace '(\\+)$', '$1$1') + '"' }) -join ' '
     $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
@@ -61,11 +65,22 @@ function Invoke-Ludusavi([string[]]$Arguments, [switch]$NoJson, [int]$TimeoutSec
     $js.DeserializeObject($text)
 }
 
+function Update-LiteConfig {
+    $dir = Join-Path $EngineDir 'lite'
+    $folder = (Get-SavesConfig).Folder -replace '\\', '/'
+    [void][IO.Directory]::CreateDirectory($dir)
+    [IO.File]::WriteAllText((Join-Path $dir 'config.yaml'), (ConvertTo-Json -Depth 4 -InputObject @{
+        release = @{ check = $false }; manifest = @{ enable = $false }; backup = @{ path = $folder }; restore = @{ path = $folder }; cloud = @{ synchronize = $false }
+    }))
+    $dir
+}
+
 # Los corchetes de una ruta son comodines para Ludusavi
 function ConvertTo-GlobPath([string]$Path) { ($Path -replace '\\', '/') -replace '([\[\]\*\?])', '[$1]' }
 
 # Busca tiendas y emuladores y escribe la configuración de Ludusavi. Devuelve lo encontrado
-function Update-SavesEngine {
+# -Skip: juegos que esta vez no se copian
+function Update-SavesEngine([string[]]$Skip) {
     $c = Get-SavesConfig
     $launchers = @(Get-Launchers)
     $emulators = @(Get-Emulators $c.EmuFolders)
@@ -76,7 +91,7 @@ function Update-SavesEngine {
     }) + @($c.Custom | Where-Object { $off -notcontains 'custom' } | ForEach-Object { @{ name = $_.Name; files = @(ConvertTo-GlobPath $_.Path) } })
     $roots = @($launchers | Where-Object { $off -notcontains $_.Id } | ForEach-Object { $_.Roots } | ForEach-Object { @{ store = $_.store; path = $_.path -replace '\\', '/' } })
     # Los juegos de las tiendas desactivadas también se encuentran por sus partidas en Documentos o AppData
-    $skip = @($c.Ignored) + @((Get-SavesState).Games | Where-Object { $off -contains $_.System } | ForEach-Object { $_.Key }) | Where-Object { $_ } | Select-Object -Unique
+    $ignore = @($c.Ignored) + @($Skip) + @((Get-SavesState).Games | Where-Object { $off -contains $_.System } | ForEach-Object { $_.Key }) | Where-Object { $_ } | Select-Object -Unique
     # Cada copia completa lleva detrás hasta 9 con solo lo que cambia, y al borrarse se van con ella: con una de más
     # siempre quedan, como poco, las versiones elegidas
     $folder = $c.Folder -replace '\\', '/'
@@ -85,7 +100,7 @@ function Update-SavesEngine {
         roots       = $roots
         customGames = $custom
         backup      = @{
-            path = $folder; ignoredGames = @($skip)
+            path = $folder; ignoredGames = @($ignore)
             filter = @{ excludeStoreScreenshots = $true; ignoredPaths = @('**/*.log') }
             format = @{ chosen = 'zip'; zip = @{ compression = 'deflate' } }
             retention = @{ full = [Math]::Min(255, [int][Math]::Ceiling($c.Versions / 10) + 1); differential = 9 }
@@ -112,13 +127,60 @@ function Update-SavesHistory([string[]]$Keys) {
             $total += $size
             [ordered]@{ Id = $b.name; When = $b.when; Bytes = $size; Locked = [bool]$b.locked; Comment = [string]$b.comment }
         })
-        [array]::Reverse($list)
         $list = @($list | Sort-Object { ConvertTo-SavesDate $_.When } -Descending)
         if (-not $list) { continue }
-        Write-SavesJson (Get-SavesHistoryName $key) @{ Key = $key; Versions = $list }
-        $sum[$key] = @{ Count = $list.Count; Last = $list[0].When; Bytes = $total; Path = $g.backupPath }
+        $sum[$key] = Write-SavesHistory $key $list $g.backupPath
     }
     $sum
+}
+
+# Pone al día la línea de tiempo de un juego y escribe su historial para la app. Devuelve su resumen
+function Write-SavesHistory([string]$Key, $List, [string]$Path, $Timeline) {
+    $List = @($List)
+    $t = if ($Timeline) { $Timeline } else { Get-Timeline $Key }
+    Sync-Timeline $t $List
+    $keep = Get-TimelineLocks $t $List
+    foreach ($v in $List) {
+        $want = [bool]$keep[$v.Id]
+        if ([bool]$v.Locked -ne $want) { Set-SavesLock $Key $v.Id $want; $v.Locked = $want }
+    }
+    Save-Timeline $t
+    $total = 0
+    $versions = @(foreach ($v in $List) {
+        $total += $v.Bytes
+        $m = $t.Versions[$v.Id]
+        [ordered]@{ Id = $v.Id; When = $v.When; Bytes = $v.Bytes; Locked = $v.Locked; Parent = $m.Parent; Branch = $m.Branch
+                    Name = $m.Name; Tags = @($m.Tags); Note = $m.Note; Protected = $m.Protected }
+    })
+    Write-SavesJson (Get-SavesHistoryName $Key) @{ Key = $Key; Path = $Path; At = $t.At; Active = $t.Active; Branches = @($t.Branches); Versions = $versions }
+    @{ Count = $List.Count; Last = $List[0].When; Bytes = $total; Path = $Path; Branches = @($t.Branches).Count
+       Moved = ($t.At -ne $List[0].Id); Tags = @($versions | ForEach-Object { $_.Tags } | Where-Object { $_ } | Select-Object -Unique) }
+}
+
+# Cambia algo de la línea de tiempo de un juego (nombres, etiquetas...) sin volver a mirar sus partidas
+function Edit-SavesTimeline([string]$Key, [scriptblock]$Change) {
+    Invoke-SavesLocked 'Guardando el cambio...' {
+        $h = Read-SavesJson (Get-SavesHistoryName $Key)
+        if (-not $h.Versions) { throw 'Ese juego no tiene versiones todavía.' }
+        $t = Get-Timeline $Key
+        & $Change $t
+        Update-SavesSummary $Key (Write-SavesHistory $Key $h.Versions $h.Path $t)
+    }
+}
+function Update-SavesSummary([string]$Key, $Sum) {
+    $s = Read-SavesJson 'state.json'
+    foreach ($g in $s.Games) {
+        if ($g.Key -eq $Key) { foreach ($n in 'Count', 'Last', 'Bytes', 'Path', 'Branches', 'Moved', 'Tags') { $g | Add-Member -Force -NotePropertyName $n -NotePropertyValue $Sum[$n] } }
+    }
+    Write-SavesJson 'state.json' $s
+}
+function Set-VersionInfo($T, [string]$Version, $Info) {
+    $v = $T.Versions[$Version]
+    if (-not $v) { throw 'Esa versión ya no existe.' }
+    if ($null -ne $Info.Name) { $v.Name = ([string]$Info.Name).Trim() }
+    if ($null -ne $Info.Note) { $v.Note = ([string]$Info.Note).Trim() }
+    if ($null -ne $Info.Tags) { $v.Tags = @($Info.Tags | ForEach-Object { ([string]$_).Trim() } | Where-Object { $_ } | Select-Object -Unique) }
+    if ($null -ne $Info.Protected) { $v.Protected = [bool]$Info.Protected }
 }
 
 # Mezcla en state.json el resultado de una copia ($Result) y sus versiones
@@ -126,7 +188,7 @@ function Update-SavesGames($State, $Found, $Result, $Summary) {
     $games = [ordered]@{}
     foreach ($g in $State.Games) { $games[$g.Key] = $g }
     $emu = @{}
-    foreach ($e in $Found.Emulators) { foreach ($g in $e.Games) { $emu[$g.Key] = @{ Name = $g.Name; System = $e.Id; Label = "$($e.Console)  ·  $($e.Name)" } } }
+    foreach ($e in $Found.Emulators) { foreach ($g in $e.Games) { $emu[$g.Key] = @{ Name = $g.Name; System = $e.Id; Label = "$($e.Console)  ·  $($e.Name)"; Platform = $e.Console; Kind = $(if ($g.Id -eq 'perfiles') { 'system' } else { 'game' }) } } }
     $labels = @{ pc = 'PC' }; foreach ($l in $Found.Launchers) { $labels[$l.Id] = $l.Name }
     $custom = @($Found.Config.Custom | ForEach-Object { $_.Name })
     foreach ($key in @(@($Result.games.Keys) + @($Summary.Keys) | Select-Object -Unique)) {
@@ -139,10 +201,13 @@ function Update-SavesGames($State, $Found, $Result, $Summary) {
                 elseif ($old) { @{ Name = $old.Name; System = $old.System; Label = $old.Label } }
                 else { @{ Name = $key; System = 'pc'; Label = 'PC' } }
         $mine = $Found.Config.Names.$key
+        $platform = if ($info.Platform) { $info.Platform } elseif ($old -and $old.Platform -and -not $files) { $old.Platform } else { $info.Label }
         $games[$key] = [ordered]@{
             Key = $key; Name = $(if ($mine) { $mine } else { $info.Name }); System = $info.System; Label = $info.Label
+            Platform = $platform; Kind = $(if ($info.Kind) { $info.Kind } else { 'game' }); History = Split-Path (Get-SavesHistoryName $key) -Leaf
             Dirs  = @(if ($files) { $files | ForEach-Object { [IO.Path]::GetDirectoryName($_) } | Sort-Object -Unique } elseif ($old) { $old.Dirs })
             Count = $(if ($s) { $s.Count } else { 0 }); Last = $(if ($s) { $s.Last }); Bytes = $(if ($s) { $s.Bytes } else { 0 }); Path = $(if ($s) { $s.Path })
+            Branches = $(if ($s) { $s.Branches } else { 1 }); Moved = [bool]$s.Moved; Tags = @($s.Tags | Where-Object { $_ })
         }
     }
     @($games.Values)
@@ -168,6 +233,8 @@ function Write-SavesResult($Result, [hashtable]$Names) {
 function Invoke-SavesScan {
     Invoke-SavesLocked 'Buscando partidas...' {
         $found = Update-SavesEngine
+        $still = @((Get-SavesState).Games | Where-Object { $_.Moved -and $found.Config.Ignored -notcontains $_.Key -and (Get-UnplayedFiles $_.Key) } | ForEach-Object { $_.Key })
+        if ($still) { $found = Update-SavesEngine $still }
         [void][IO.Directory]::CreateDirectory($found.Config.Folder)
         $r = Invoke-Ludusavi @('backup', '--force', '--no-cloud-sync', '--api')
         $sum = Update-SavesHistory
@@ -184,6 +251,25 @@ function Invoke-SavesScan {
     }
 }
 
+# Tras volver a una versión, Ludusavi vería «cambios» respecto a la última copia aunque no se haya jugado, y la
+# guardaría otra vez. Si lo que hay es justo la versión en la que se está, devuelve sus archivos; si no, nada
+function Get-UnplayedFiles([string]$Key) {
+    $t = Get-Timeline $Key
+    if (-not $t.At) { return }
+    $plan = Invoke-Ludusavi @('restore', '--preview', '--force', '--no-cloud-sync', '--api', '--backup', $t.At, $Key)
+    if (-not $plan.games.ContainsKey($Key)) { return }
+    $p = $plan.games[$Key]
+    if ($p.change -ne 'Same') { return }
+    $live = Get-LiveFiles $Key
+    foreach ($f in $live) { if (-not $p.files.ContainsKey($f)) { return } }
+    , @($p.files.Keys)
+}
+# Los archivos de partida que tiene ahora el juego
+function Get-LiveFiles([string]$Key) {
+    $r = Invoke-Ludusavi @('backup', '--preview', '--force', '--no-cloud-sync', '--api', $Key)
+    if ($r.games.ContainsKey($Key)) { $r.games[$Key].files.Keys | Where-Object { $r.games[$Key].files[$_].change -ne 'Removed' } }
+}
+
 # Copia solo esos juegos
 function Invoke-SavesBackup([string[]]$Keys) {
     Invoke-SavesLocked 'Guardando partidas...' { [void](Backup-SavesGames $Keys) }
@@ -191,6 +277,9 @@ function Invoke-SavesBackup([string[]]$Keys) {
 function Backup-SavesGames([string[]]$Keys) {
     $found = Update-SavesEngine
     [void][IO.Directory]::CreateDirectory($found.Config.Folder)
+    $moved = @((Get-SavesState).Games | Where-Object { $_.Moved } | ForEach-Object { $_.Key })
+    $Keys = @($Keys | Where-Object { $moved -notcontains $_ -or -not (Get-UnplayedFiles $_) })
+    if (-not $Keys) { return @{ games = @{} } }
     $r = Invoke-Ludusavi (@('backup', '--force', '--no-cloud-sync', '--api') + $Keys)
     Update-SavesStateFor $Keys $found $r
     $names = @{}; foreach ($g in (Get-SavesState).Games) { $names[$g.Key] = $g.Name }
@@ -207,11 +296,11 @@ function Update-SavesStateFor([string[]]$Keys, $Found, $Result) {
 function Set-SavesLock([string]$Key, [string]$Version, [bool]$Locked) {
     Invoke-Ludusavi @('backups', 'edit', $(if ($Locked) { '--lock' } else { '--unlock' }), '--backup', $Version, $Key) -NoJson
 }
-function Invoke-SavesLock([string]$Key, [string]$Version, [bool]$Locked) {
-    Invoke-SavesLocked 'Guardando el cambio...' {
-        Set-SavesLock $Key $Version $Locked
-        Update-SavesStateFor @($Key) (Update-SavesEngine) @{ games = @{} }
-    }
+
+# Guarda ahora y, si se pide, le pone nombre y etiquetas al punto en el que queda (aunque no hubiera cambios)
+function Invoke-SavesPoint([string]$Key, $Info) {
+    Invoke-SavesBackup @($Key)
+    if ($Info.Name -or $Info.Tags) { Edit-SavesTimeline $Key { param($t) Set-VersionInfo $t $t.At @{ Name = $Info.Name; Tags = $Info.Tags } } }
 }
 
 # Si el juego está abierto, su nombre: restaurar con él abierto no sirve (lo volvería a guardar encima)
@@ -226,7 +315,8 @@ function Get-OpenGame($Game) {
 }
 
 # Deja las partidas de un juego justo como estaban en esa versión. Antes guarda las de ahora, para poder deshacerlo
-function Invoke-SavesRestore([string]$Key, [string]$Version) {
+# -Fork: seguir desde ahí en una rama nueva aunque sea el final de la suya
+function Invoke-SavesRestore([string]$Key, [string]$Version, [string]$Branch, [bool]$Fork) {
     Invoke-SavesLocked 'Volviendo a la versión elegida...' {
         $game = (Get-SavesState).Games | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
         $target = Get-SavesHistory $Key | Where-Object { $_.Id -eq $Version } | Select-Object -First 1
@@ -235,16 +325,14 @@ function Invoke-SavesRestore([string]$Key, [string]$Version) {
         if ($open) { throw "$open está abierto. Ciérralo y vuelve a intentarlo." }
 
         # Protegida mientras tanto: la copia de lo de ahora podría hacer que se borrara por ser la más antigua
-        if (-not $target.Locked) { Set-SavesLock $Key $Version $true }
+        $script:TimelineHold = $Version
+        Set-SavesLock $Key $Version $true
         try {
             $now = Backup-SavesGames @($Key)
             $failed = @(Get-FailedFiles $now)
             if ($failed) { throw "No se ha cambiado nada: no se han podido copiar antes las partidas de ahora ($($failed[0]))." }
-            $latest = @(Get-SavesHistory $Key)[0]
+            $live = @(Get-LiveFiles $Key)
             $when = Format-SavesDate $target.When
-            if ($latest.Id -ne $Version -and -not $latest.Comment) {
-                Invoke-Ludusavi @('backups', 'edit', '--comment', "Antes de volver a la del $((ConvertTo-SavesDate $target.When).ToString('dd/MM/yyyy H:mm'))", '--backup', $latest.Id, $Key) -NoJson
-            }
 
             $plan = Invoke-Ludusavi @('restore', '--preview', '--force', '--no-cloud-sync', '--api', '--backup', $Version, $Key)
             if (-not $plan.games.ContainsKey($Key) -or -not $plan.games[$Key].files.Count -and -not $plan.games[$Key].registry.Count) { throw 'Esa versión no se puede leer. No se ha cambiado nada.' }
@@ -257,17 +345,19 @@ function Invoke-SavesRestore([string]$Key, [string]$Version) {
             $keep = New-Object 'Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
             foreach ($f in $plan.games[$Key].files.Keys) { [void]$keep.Add($f) }
             $extra = 0
-            if ($now.games.ContainsKey($Key)) {
-                Add-Type -AssemblyName Microsoft.VisualBasic
-                foreach ($f in @($now.games[$Key].files.Keys)) {
-                    if ($keep.Contains($f) -or -not [IO.File]::Exists($f)) { continue }
-                    [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(($f -replace '/', '\'), 'OnlyErrorDialogs', 'SendToRecycleBin')
-                    $extra++
-                }
+            Add-Type -AssemblyName Microsoft.VisualBasic
+            foreach ($f in $live) {
+                if ($keep.Contains($f) -or -not [IO.File]::Exists($f)) { continue }
+                [Microsoft.VisualBasic.FileIO.FileSystem]::DeleteFile(($f -replace '/', '\'), 'OnlyErrorDialogs', 'SendToRecycleBin')
+                $extra++
             }
+            $list = @((Read-SavesJson (Get-SavesHistoryName $Key)).Versions)
+            $t = Get-Timeline $Key
+            Move-Timeline $t $list $Version $Branch.Trim() $Fork
+            Save-Timeline $t
             Write-SavesLog "$($game.Name): partidas devueltas a la versión de $when$(if ($extra) { " ($extra archivos posteriores a la papelera)" })"
         } finally {
-            if (-not $target.Locked) { Set-SavesLock $Key $Version $false }
+            $script:TimelineHold = $null
             Update-SavesStateFor @($Key) (Update-SavesEngine) @{ games = @{} }
         }
     }
