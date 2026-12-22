@@ -8,7 +8,7 @@ configurarlas, instalarlas o quitarlas.
 
 Funciona en Windows 10/11, **sin permisos de administrador** y sin instalar nada
 aparte de PowerShell, que ya viene con Windows. Las herramientas que integran programas de
-otros (**Everything**, **LocalSend**, **rustyfiles**, **Arke**, **Filee**, **Jarvis** y el **Monitor**) los instalan solas si faltan; de todas
+otros (**Everything**, **LocalSend**, **rustyfiles**, **Arke**, **Filee**, **Jarvis**, **Partidas** y el **Monitor**) los instalan solas si faltan; de todas
 ellas, solo Everything (para su servicio de indexado) y el Monitor (para la temperatura de la CPU y los FPS)
 piden permisos de administrador, una vez.
 
@@ -31,6 +31,7 @@ piden permisos de administrador, una vez.
 | **El Archivador** | App de escritorio de tu nube ([El Archivador](https://github.com/ikerlorente11/el_archivador)), como la de MEGA: sube y baja archivos y carpetas rápido (arrastrándolos a la ventana o con **Enviar a › El Archivador**), con una cola que se pausa y reanuda lo que se cortó, y mantiene sincronizadas entre tus PC y la nube las carpetas que elijas (en los dos sentidos, solo subir o solo bajar). En casa va por la red local. Enlaces públicos con contraseña. Un clic en su icono de la bandeja abre un panel con cómo va todo, lo último que se ha subido y bajado y el almacenamiento. |
 | **Keyboard Sound** | Reproduce un sonido al pulsar cada tecla. Varios sonidos, volumen propio (sin tocar el del sistema), campo de prueba y opción de iniciar con Windows. |
 | **LocalSend** | Pasa archivos entre el PC, el móvil y otros ordenadores de la red local, sin cuenta ni Internet, con [LocalSend](https://localsend.org). Lo deja en la bandeja para recibir y lo añade al menú **Enviar a** del Explorador. |
+| **Partidas** | Guarda solo las partidas de tus juegos, con historial, para volver a cualquiera: las de Steam, Epic, Ubisoft, GOG, EA y Xbox y las de tus emuladores (PS1 a PS5, PSP, Vita, Switch, GameCube, Wii, 3DS, RetroArch...). Los encuentra ella y hace una copia nueva cuando cambian. |
 | **Sonidos de dispositivos** | Cambia los sonidos de Windows al conectar y desconectar un dispositivo (USB...) por otros de una biblioteca: espada, Discord, Windows XP, globo, memes... Al desactivarla vuelven los de Windows. |
 | **Traductor** | Con **Ctrl + Alt + T** abre una ventana para traducir palabras o textos entre más de 35 idiomas, con detección automática del idioma, traducción mientras escribes y copia con una tecla. |
 
@@ -527,6 +528,29 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
   descarga cuando hacen falta; la primera vez que arranca pregunta cuáles quieres.
 - Al desactivarla, Filee se cierra (`--quit`) y deja de arrancar solo; sigue instalado y su menú contextual sigue
   ahí. Desinstalar la herramienta no desinstala Filee.
+
+### Partidas
+
+- Al instalarla busca las tiendas y los emuladores del PC y hace la primera copia de todas las partidas. Después
+  vigila sus carpetas: cuando las de un juego cambian y llevan 30 segundos quietas, guarda una **versión nueva** (como
+  mucho una cada 30 minutos por juego; se puede elegir). Repasa todo al iniciar sesión, cada 3 horas, al cerrar un
+  juego de Steam y al aparecer un juego nuevo en un emulador.
+- **Volver a una versión**: pulsa el juego, elige la fecha y **Volver a esta**. Antes guarda la partida de ahora, así
+  que se puede deshacer, y lo creado después de esa versión va a la papelera. No deja hacerlo con el emulador o el
+  juego de Steam abierto. Si Steam pregunta luego por la nube, elige los archivos de este PC.
+- **Historial**: al menos 20, 50, 100 o 200 versiones por juego (la mayoría solo ocupa lo que ha cambiado). El candado
+  **protege** una para que no se borre nunca.
+- **Juegos de PC**: los encuentra [Ludusavi](https://github.com/mtkennerly/ludusavi) (MIT), con una lista de dónde guarda
+  cada juego que se actualiza sola. También salen los desinstalados que dejaron sus partidas.
+- **Emuladores**: PCSX2, DuckStation, RPCS3, shadPS4, KytyPS5, SharpEmu, Eden, Eglantine, Citron, Sudachi, Suyu, yuzu,
+  Ryujinx, Dolphin, Cemu, Azahar, Citra, Lime3DS, PPSSPP, Vita3K, Xenia y RetroArch. Los busca en las carpetas
+  `Emuladores`, `Emulators` o `Emulation` de cada disco y en las de tu usuario; si está en otro sitio, añade su
+  carpeta. Cada juego lleva su historial, menos las **tarjetas de memoria** (PS1, PS2 y GameCube), que se guardan y se
+  restauran enteras, y Ryujinx y Xenia, con todas sus partidas juntas. Los estados rápidos (*savestates*) no se copian.
+- Si solo se sabe el código de un juego, se le puede cambiar el nombre. Para un juego que no salga, se añade la carpeta
+  de sus partidas.
+- Las copias van a `Partidas guardadas`, en tu carpeta de usuario; mejor cámbiala a otro disco o a una carpeta de tu
+  nube. Son `.zip` normales. Al desinstalar la herramienta se quedan ahí.
 
 ### Sonidos de dispositivos
 
