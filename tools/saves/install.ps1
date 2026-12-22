@@ -7,7 +7,13 @@ Import-Module (Join-Path $PSScriptRoot '..\..\core\Toolkit.psm1')
 . (Join-Path $PSScriptRoot 'common.ps1')
 
 Set-ToolStatus 'Descargando e instalando Partidas...'
-if (-not (Install-Partidas)) { Write-PartidasLog "Partidas $(Get-PartidasVersion) ya estaba al día" }
+try {
+    if (-not (Install-Partidas)) { Write-PartidasLog "Partidas $(Get-PartidasVersion) ya estaba al día" }
+} catch {
+    # Ya instalada por su cuenta: sin internet (o sin releases) vale la que hay
+    if (-not (Get-PartidasExe)) { throw }
+    Write-PartidasLog "No se ha podido buscar una versión nueva: $($_.Exception.Message)"
+}
 
 $user     = Get-CurrentUserId
 $action   = New-HiddenTaskAction (Join-Path $PSScriptRoot 'Partidas.ps1')
