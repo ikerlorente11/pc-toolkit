@@ -165,6 +165,80 @@ fn settings_and_the_folder() {
     assert_eq!(w.now(), "uno");
 }
 
+#[test]
+fn a_folder_shared_with_a_pc() {
+    let Some(w) = world("compartida") else { return };
+    // the PC's, as Ludusavi leaves it: a whole copy and a partial one, with Windows paths
+    let pc = w.dir.join("nube");
+    let (dir, saves) = (pc.join("juego"), "C:/Users/otro/AppData/LocalLow/Equipo/Slot");
+    let pack = |name: &str, files: &[(&str, &str)]| {
+        fs::create_dir_all(&dir).unwrap();
+        let mut z = zip::ZipWriter::new(fs::File::create(dir.join(name)).unwrap());
+        for (f, text) in files {
+            z.start_file(format!("drive-C{}/{f}", &saves[2..]), zip::write::SimpleFileOptions::default()).unwrap();
+            std::io::Write::write_all(&mut z, text.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+    };
+    pack("backup-1.zip", &[("a.sav", "pc uno"), ("viejo.sav", "x")]);
+    pack("backup-1-diff.zip", &[("a.sav", "pc dos"), ("mods/b.json", "mod")]);
+    let line = |f: &str| format!("\"{saves}/{f}\": {{ hash: a, size: 1 }}");
+    put(dir.join("mapping.yaml"), format!(
+        "---\nname: juego\ndrives:\n  drive-C: \"C:\"\nbackups:\n  - name: backup-1.zip\n    when: \"2026-12-22T10:00:00Z\"\n    os: other\n    files:\n      {}\n      {}\n    children:\n      - name: backup-1-diff.zip\n        when: \"2026-12-23T10:00:00Z\"\n        os: other\n        files:\n          {}\n          {}\n          \"{saves}/viejo.sav\": ~\n",
+        line("a.sav"), line("viejo.sav"), line("a.sav"), line("mods/b.json")));
+    let before = fs::read(dir.join("mapping.yaml")).unwrap();
+
+    w.save("aqui");
+    w.ask(json!({ "Action": "custom", "On": true, "Path": w.dir.join("juego").display().to_string() }));
+    w.copy();
+    w.ask(json!({ "Action": "folder", "Folder": pc.display().to_string() }));
+    // each one with its own: nothing of the PC's has changed
+    let own = PathBuf::from(w.e.store.config().unwrap().folder);
+    assert_eq!(own, pc.join("Equipos").join(device_name()));
+    assert_eq!((w.hist().versions.len(), w.now().as_str()), (1, "aqui"));
+    assert!(before == fs::read(dir.join("mapping.yaml")).unwrap() && !pc.join(".partidas").exists());
+
+    let there = w.e.elsewhere("juego");
+    assert_eq!((there.as_array().unwrap().len(), there[0]["Versions"][0]["Id"].as_str()), (1, Some("backup-1-diff.zip")));
+    w.save("sin guardar");
+    w.ask(json!({ "Action": "bring", "Key": "juego", "Store": there[0]["Path"], "Version": "backup-1-diff.zip", "Device": "PC" }));
+    assert_eq!(w.now(), "pc dos");
+    assert_eq!(fs::read_to_string(w.dir.join("juego/Slot/mods/b.json")).unwrap(), "mod");
+    assert!(!w.dir.join("juego/Slot/viejo.sav").exists());
+    let h = w.hist();
+    assert_eq!((h.versions.len(), h.versions[0].mark.name.as_str(), h.at.as_ref()), (3, "Traída de PC", Some(&h.versions[0].copy.id)));
+    assert!(w.e.request(&json!({ "Action": "bring", "Key": "juego", "Store": w.dir.display().to_string(), "Version": "backup-1.zip", "Device": "PC" })).is_err());
+
+    assert!(h.versions[0].copy.id != h.versions[1].copy.id);
+    // deleting: neither the one it is at nor the whole one the rest hang from; the one in between, yes
+    let ids: Vec<String> = h.versions.iter().map(|v| v.copy.id.clone()).collect();
+    for id in [&ids[0], &ids[2]] {
+        assert!(w.e.request(&json!({ "Action": "delete", "Key": "juego", "Version": id })).is_err());
+    }
+    w.ask(json!({ "Action": "delete", "Key": "juego", "Version": ids[1] }));
+    let h = w.hist();
+    assert_eq!((h.versions.len(), h.versions[0].mark.parent.as_ref(), w.e.store.state().games[0].count), (2, Some(&ids[2]), 2));
+    w.ask(json!({ "Action": "restore", "Key": "juego", "Version": ids[2] }));
+    assert_eq!(w.now(), "aqui");
+    // and back to the first folder, where it finds what it left
+    w.ask(json!({ "Action": "folder", "Folder": w.dir.join("copias").display().to_string() }));
+    assert_eq!(w.hist().versions.len(), 1);
+}
+
+#[test]
+fn where_things_go() {
+    let item = |p: &str| p.to_string();
+    let live = ["/home/deck/.config/unity3d/Team Cherry/Hollow Knight/user1.dat", "/c/367520/pfx/drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight/user1.dat"].map(item);
+    let items = others::fake(&["C:/Users/i/AppData/LocalLow/Team Cherry/Hollow Knight/user1.dat", "C:/Users/i/AppData/LocalLow/Team Cherry/Hollow Knight/user3.modded.json.bak"]);
+    let to = others::place(&items, &live, None);
+    // both files, to the folder of its Linux version and to Proton's
+    assert_eq!(to.len(), 4, "{to:?}");
+    // no saves yet: Proton's folder
+    let to = others::place(&items[..1], &[], Some(Path::new("/p/drive_c")));
+    assert_eq!(to[0].1, Path::new("/p/drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight/user1.dat"));
+    assert!(others::place(&items, &[], None).is_empty());
+}
+
 /// A PARAM.SFO with those texts.
 fn sfo_file(items: &[(&str, &str)]) -> Vec<u8> {
     let (mut keys, mut data, mut index) = (vec![], vec![], vec![]);

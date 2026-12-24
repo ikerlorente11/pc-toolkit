@@ -166,6 +166,18 @@ fn request(request: Value) -> Result<(), String> {
     ENGINE.wait().request(&request)
 }
 
+/// What other devices with their copies in the same folder have of a game.
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+fn elsewhere(key: String) -> Value {
+    ENGINE.get().map(|e| e.elsewhere(&key)).unwrap_or(json!([]))
+}
+#[cfg(not(target_os = "linux"))]
+#[tauri::command(async)]
+fn elsewhere() -> Value {
+    json!([]) // (not in the engine in PowerShell yet)
+}
+
 /// One change at a time. The settings apart: they do not have to wait for a scan to finish.
 #[cfg(not(target_os = "linux"))]
 static ACTIONS: Mutex<()> = Mutex::new(());
@@ -398,7 +410,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            library, busy, history, settings, set_autostart, request, open_dir, open_log,
+            library, busy, history, elsewhere, settings, set_autostart, request, open_dir, open_log,
             covers::cover, covers::set_cover, covers::known_titles, updater::update_check, updater::update_install
         ])
         .build(tauri::generate_context!())

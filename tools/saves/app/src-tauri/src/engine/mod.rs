@@ -4,11 +4,13 @@
 //! Ludusavi (https://github.com/mtkennerly/ludusavi, MIT) knows where each PC game saves (its list updates itself) and
 //! keeps the versions: whole copies and, between them, only what changes.
 //!
+//! - others.rs: other devices with their copies in the same folder.
 //! - store.rs: the data folder. timeline.rs: branches, names and tags. systems.rs: stores and emulators of this system.
 //! - watch.rs: copies each game when its saves change.
 
 #![cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 
+mod others;
 pub mod store;
 mod systems;
 mod timeline;
@@ -161,6 +163,8 @@ impl Engine {
                 }
                 Ok(())
             }),
+            "bring" => self.bring(&key, Path::new(&text("Store")), &text("Version"), text("Device").trim()),
+            "delete" => self.delete(&key, &text("Version")),
             "ignore" => self.list("Ignored", &key, on),
             "rename" => self.rename(&key, text("Name").trim()),
             "set" => match (r["Name"].as_str(), r["Value"].as_u64().or_else(|| r["Value"].as_str()?.parse().ok())) {
@@ -576,7 +580,8 @@ impl Engine {
     // ---- copying ----
 
     fn make_folder(&self, c: &Config) -> Res<()> {
-        fs::create_dir_all(&c.folder).map_err(|e| format!("No se puede usar la carpeta de las copias, {}: {e}", c.folder))
+        fs::create_dir_all(&c.folder).map_err(|e| format!("No se puede usar la carpeta de las copias, {}: {e}", c.folder))?;
+        others::claim(Path::new(&c.folder), &device_name())
     }
 
     /// Looks for systems and games and copies whatever has changed.
@@ -727,6 +732,64 @@ impl Engine {
         Ok(extra)
     }
 
+    // ---- other devices, and deleting ----
+
+    /// What the other devices that share the folder have of a game.
+    pub fn elsewhere(&self, key: &str) -> Value {
+        self.store.config().map(|c| others::list(Path::new(&c.folder), key)).unwrap_or(json!([]))
+    }
+
+    /// The saves of a version of another device, here. What there is now is copied before, and the result after.
+    /// What only this device has stays.
+    fn bring(&self, key: &str, from: &Path, version: &str, device: &str) -> Res<()> {
+        self.locked("Trayendo la partida del otro equipo...", || {
+            let state = self.store.state();
+            if let Some(open) = state.games.iter().find(|g| g.key == key).and_then(|g| self.systems.open(g, &state.systems)) {
+                return Err(format!("{open} está abierto. Ciérralo y vuelve a intentarlo."));
+            }
+            let items = others::files(Path::new(&self.store.config()?.folder), from, key, version)?;
+            let keys = [key.to_string()];
+            if let Some(f) = failed(&self.copy(&keys, None)?).first() {
+                return Err(format!("No se ha cambiado nada: no se han podido copiar antes las partidas de ahora ({f})."));
+            }
+            let live = self.live(key)?;
+            let places = others::place(&items, &live, self.systems.prefix(key, &live).as_deref());
+            if places.is_empty() {
+                return Err("Todavía no se sabe dónde guarda este juego en este equipo. Ábrelo una vez, crea una partida y vuelve a intentarlo.".into());
+            }
+            others::write(&items, &places)?;
+            // Ludusavi names its copies by the second: in the same one, this would overwrite the one just made
+            std::thread::sleep(Duration::from_millis(1100));
+            self.copy(&keys, None)?;
+            self.store.log(&format!("{key}: traída de {device} la versión {version} ({} archivos)", places.len()));
+            Ok(())
+        })?;
+        self.edit(key, |t| {
+            let at = t.at.clone().unwrap_or_default();
+            if t.versions.get(&at).is_some_and(|m| m.name.is_empty()) {
+                t.describe(&at, &json!({ "Name": format!("Traída de {device}") }))?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Deletes a copy for good. Not the one the game is at: the next look would make it again.
+    fn delete(&self, key: &str, version: &str) -> Res<()> {
+        self.locked("Borrando la copia...", || {
+            let h = self.history(key)?.ok_or("Esa versión ya no existe.")?;
+            if h.at.as_deref() == Some(version) {
+                return Err("El juego está en este punto. Vuelve antes a otro y luego borra este.".into());
+            }
+            others::delete(Path::new(h.path.as_deref().ok_or("Esa versión ya no existe.")?), version)?;
+            let sum = self.histories(&[key.into()], None)?.remove(key);
+            let mut s = self.store.state();
+            if let (Some(g), Some(sum)) = (s.games.iter_mut().find(|g| g.key == key), sum) {
+                sum.put(g);
+            }
+            self.store.write("state.json", &s)
+        })
+    }
+
     /// Another folder for the copies. The ones there are get copied to the new one; those of the old one are not deleted.
     fn move_folder(&self, folder: &str) -> Res<()> {
         self.locked("Copiando el historial a la carpeta nueva...", || {
@@ -747,6 +810,10 @@ impl Engine {
             if !entries(&new).is_empty() && !has(&new) {
                 new = new.join("Partidas guardadas");
             }
+            // Another device's: one of its own inside, or they would overwrite each other's list
+            if others::foreign(&new, &device_name()) {
+                new = new.join(others::DEVICES).join(device_name());
+            }
             let taken = has(&new);
             fs::create_dir_all(&new).map_err(|e| format!("No se puede usar esa carpeta: {e}"))?;
             if !taken && old.is_dir() {
@@ -760,10 +827,24 @@ impl Engine {
     }
 }
 
+/// What this device is called, as a folder's name.
+fn device_name() -> String {
+    #[cfg(target_os = "linux")]
+    let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
+    #[cfg(not(target_os = "linux"))]
+    let name = std::env::var("COMPUTERNAME").unwrap_or_default();
+    let name: String = name.trim().chars().map(|c| if c.is_alphanumeric() || "-_ ".contains(c) { c } else { '_' }).collect();
+    if name.is_empty() { "Este equipo".into() } else { name }
+}
+
 fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for e in fs::read_dir(from)? {
         let e = e?;
+        // (the other devices' are not this one's to take)
+        if e.file_name() == others::DEVICES {
+            continue;
+        }
         let target = to.join(e.file_name());
         if e.file_type()?.is_dir() {
             copy_tree(&e.path(), &target)?;

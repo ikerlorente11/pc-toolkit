@@ -592,6 +592,17 @@ impl Systems {
         Found { stores: self.stores(), emulators: self.emulators(store, extra) }
     }
 
+    /// The `drive_c` Proton gives a game: the one its saves are in, or the one of its Steam id.
+    pub fn prefix(&self, key: &str, live: &[String]) -> Option<PathBuf> {
+        let of = |f: &String| f.find("/pfx/drive_c/").map(|i| PathBuf::from(&f[..i + "/pfx/drive_c".len()]));
+        live.iter().find_map(of).or_else(|| {
+            let steam = self.stores().into_iter().find(|s| s.system.id == "steam")?;
+            let n = normal(key);
+            let id = steam.titles.iter().find(|(t, _)| normal(t) == n)?.1;
+            steam.roots.iter().map(|(_, l)| Path::new(l).join(format!("steamapps/compatdata/{id}/pfx/drive_c"))).find(|p| p.is_dir())
+        })
+    }
+
     /// If the game is open, its name: with it open, going back is no use (it would save over it again).
     pub fn open(&self, game: &Game, systems: &[System]) -> Option<String> {
         let (names, apps) = running();

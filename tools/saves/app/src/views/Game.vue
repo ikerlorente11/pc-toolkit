@@ -20,6 +20,7 @@
           <button @click="act({ Action: 'ignore', Key: game.Key, On: !ignored })">{{ ignored ? 'Volver a guardar este juego' : 'Dejar de guardar este juego' }}</button>
           <button v-if="game.Dirs[0]" @click="open(game.Dirs[0])">Abrir la carpeta de las partidas</button>
           <button v-if="game.Path" @click="open(game.Path)">Abrir la carpeta de las copias</button>
+          <button v-if="devices.length" @click="ask('bring')">Traer de otro equipo…</button>
           <button @click="changeCover">Elegir otra carátula…</button>
           <button @click="resetCover">Volver a la carátula automática</button>
         </div>
@@ -71,6 +72,7 @@
         <div class="field"><span>Etiquetas</span><TagEditor :model-value="edit.Tags" @update:model-value="(t) => { edit.Tags = t; save({ Tags: t }) }" /></div>
         <label class="field"><span>Nota</span><textarea v-model="edit.Note" class="input" rows="3" maxlength="1000" @change="save({ Note: edit.Note })" /></label>
         <label class="prot"><input v-model="edit.Protected" type="checkbox" @change="save({ Protected: edit.Protected })" /><span>No borrar nunca<small>Los puntos con nombre, etiqueta o nota y el final de cada rama tampoco se borran.</small></span></label>
+        <button v-if="linux && !atIt" class="btn del" :disabled="working" @click="ask('delete')">Borrar esta copia</button>
       </aside>
     </div>
 
@@ -85,6 +87,13 @@
       <p>Para probar otro camino sin tocar el que llevas. El juego quedará como en este punto (<b>{{ when(picked.When).toLowerCase() }}</b>) y lo que juegues se guardará en la rama nueva. Cierra el juego primero.</p>
       <p v-if="game.Synced" class="hint">Esta carpeta está sincronizada con otro equipo: allí también quedará como en este punto. Cierra el juego en los dos.</p>
       <label class="field"><span>Nombre de la rama</span><input v-model="name" class="input" maxlength="40" /></label>
+    </Modal>
+    <Modal v-if="dialog === 'delete' && picked" title="Borrar esta copia" ok="Borrar" @close="dialog = ''" @ok="done(act({ Action: 'delete', Key: game.Key, Version: picked.Id }, 'Copia borrada'))">
+      <p>Se borra para siempre la copia de <b>{{ when(picked.When).toLowerCase() }}</b>. Las partidas que tiene ahora el juego no cambian.</p>
+    </Modal>
+    <Modal v-if="dialog === 'bring'" title="Traer de otro equipo" ok="Traer" @close="dialog = ''" @ok="bring">
+      <p>{{ game.Name }} quedará aquí con las partidas de ese punto. Lo que tienes ahora se guarda antes. Cierra el juego primero.</p>
+      <label class="field"><span>Punto</span><select v-model="from" class="input"><optgroup v-for="d in devices" :key="d.Path" :label="d.Device"><option v-for="v in d.Versions" :key="v.Id" :value="`${d.Path}|${v.Id}`">{{ when(v.When) }}{{ v.Name ? ` · ${v.Name}` : '' }}{{ v.Tags.length ? ` · ${v.Tags.join(', ')}` : '' }}</option></optgroup></select></label>
     </Modal>
     <Modal v-if="dialog === 'point'" title="Guardar punto" ok="Guardar" @close="dialog = ''" @ok="point">
       <label class="field"><span>Nombre</span><input v-model="name" class="input" maxlength="80" placeholder="Antes del jefe final" /></label>
@@ -122,7 +131,9 @@ const sel = ref<string | null>(null)
 const marked = ref(false)
 const menu = ref(false)
 const pending = ref(false)
-const dialog = ref<'' | 'back' | 'fork' | 'point' | 'branch' | 'rename'>('')
+const dialog = ref<'' | 'back' | 'fork' | 'point' | 'branch' | 'rename' | 'delete' | 'bring'>('')
+const devices = ref<api.Device[]>([])
+const from = ref('')
 const name = ref('')
 const tags = ref<string[]>([])
 const titles = ref<string[]>([])
@@ -137,11 +148,12 @@ const picked = computed(() => h.value.Versions.find((v) => v.Id === sel.value) ?
 const head = (branch: string) => h.value.Versions.find((v) => v.Branch === branch)
 /** in it, and with no branch waiting to be played */
 const here = computed(() => picked.value?.Id === h.value.At && !!head(h.value.Active))
+const atIt = computed(() => picked.value?.Id === h.value.At)
 const targetHead = computed(() => !!target.value && head(target.value.Branch)?.Id === target.value.Id)
 const branchOf = (v: Version) => h.value.Branches.find((b) => b.Id === v.Branch) ?? { Id: v.Branch, Name: v.Branch, From: null }
 const branches = computed(() => (h.value.Branches.length < 2 ? [] : h.value.Branches.map((b) => ({ ...b, head: head(b.Id), color: color(g.value.rows.find((r) => r.branch.Id === b.Id)?.lane ?? 0) }))))
 
-watch(() => [props.game.Key, store.rev], async () => { h.value = await api.history(props.game) }, { immediate: true })
+watch(() => [props.game.Key, store.rev], async () => { h.value = await api.history(props.game); devices.value = await api.elsewhere(props.game).catch(() => []) }, { immediate: true })
 // what is being written is not lost when something repaints: only when another point is chosen
 watch(() => picked.value?.Id, () => { const v = picked.value; if (v) Object.assign(edit, { Name: v.Name, Tags: [...v.Tags], Note: v.Note, Protected: v.Protected }) }, { immediate: true })
 
@@ -152,8 +164,9 @@ function save(change: Partial<Pick<Version, 'Name' | 'Tags' | 'Note' | 'Protecte
   void act({ Action: 'edit', Key: props.game.Key, Version: v.Id, ...change })
 }
 const nextBranch = () => `Rama ${h.value.Branches.length + 1}`
-function ask(d: 'fork' | 'point' | 'branch' | 'rename') {
+function ask(d: 'fork' | 'point' | 'branch' | 'rename' | 'delete' | 'bring') {
   menu.value = false
+  if (d === 'bring') from.value = `${devices.value[0].Path}|${devices.value[0].Versions[0]?.Id}`
   name.value = d === 'fork' ? nextBranch() : d === 'branch' ? h.value.Branches.find((b) => b.Id === h.value.Active)?.Name ?? '' : d === 'rename' ? props.game.Name : ''
   tags.value = []
   dialog.value = d
@@ -176,6 +189,11 @@ async function restore(fork: boolean) {
   if (!v) return
   const ok = await done(act({ Action: 'restore', Key: props.game.Key, Version: v.Id, Branch: fork || !targetHead.value ? name.value : undefined, Fork: fork }, fork ? 'Rama creada. Ya puedes abrir el juego' : 'Listo. Ya puedes abrir el juego'))
   if (ok) sel.value = v.Id
+}
+async function bring() {
+  const [Store, Version] = from.value.split('|')
+  const d = devices.value.find((x) => x.Path === Store)
+  if (d && (await done(act({ Action: 'bring', Key: props.game.Key, Store, Version, Device: d.Device }, 'Listo. Ya puedes abrir el juego')))) sel.value = null
 }
 async function point() {
   if (await done(act({ Action: 'backup', Key: props.game.Key, Name: name.value.trim(), Tags: tags.value }, 'Punto guardado'))) sel.value = null
@@ -203,6 +221,7 @@ onBeforeUnmount(() => { window.removeEventListener('click', click); window.remov
 </script>
 
 <style scoped>
+.del { margin-top: 18px; }
 .page { display: flex; flex-direction: column; height: 100%; }
 header { display: flex; align-items: center; gap: 14px; padding: 14px 20px 14px 14px; border-bottom: 1px solid var(--line); background: var(--surface); }
 .mini { width: 48px; flex: none; padding: 0; border: 0; background: none; cursor: pointer; border-radius: 6px; }

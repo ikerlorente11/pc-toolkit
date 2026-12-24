@@ -25,6 +25,8 @@ export type Request =
   | { Action: 'scan' }
   | { Action: 'backup'; Key: string; Name?: string; Tags?: string[] }
   | { Action: 'restore'; Key: string; Version: string; Branch?: string; Fork?: boolean }
+  | { Action: 'bring'; Key: string; Store: string; Version: string; Device: string }
+  | { Action: 'delete'; Key: string; Version: string }
   | { Action: 'edit'; Key: string; Version: string; Name?: string; Tags?: string[]; Note?: string; Protected?: boolean }
   | { Action: 'branch'; Key: string; Branch: string; Name: string }
   | { Action: 'ignore'; Key: string; On: boolean }
@@ -49,6 +51,9 @@ export async function history(g: Game): Promise<History> {
   const h = await call<History>('history', { file: g.History })
   return { ...h, Branches: list(h.Branches), Versions: list(h.Versions).map((v) => ({ ...v, Tags: list(v.Tags) })) }
 }
+/** Other devices that keep their copies in the same folder */
+export interface Device { Device: string; Path: string; Versions: Pick<Version, 'Id' | 'When' | 'Name' | 'Tags'>[] }
+export const elsewhere = (g: Game) => (real ? call<Device[]>('elsewhere', { key: g.Key }) : Promise.resolve([] as Device[]))
 export const busy = () => call<string | null>('busy')
 export const request = (r: Request) => call<void>('request', { request: r })
 export const openDir = (path: string) => call<void>('open_dir', { path })

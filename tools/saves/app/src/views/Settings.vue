@@ -9,7 +9,7 @@
       <section>
         <h2>Copias</h2>
         <div class="row">
-          <div><strong>Carpeta de las copias</strong><small>{{ s.folder }}</small><small>Mejor en un disco distinto al de los juegos, o en una carpeta de tu nube. Al cambiarla se lleva el historial.</small></div>
+          <div><strong>Carpeta de las copias</strong><small>{{ s.folder }}</small><small>Mejor en un disco distinto al de los juegos, o en una carpeta de tu nube. Al cambiarla se lleva el historial.{{ linux ? ' Si otro equipo ya guarda ahí, este tendrá su propia carpeta dentro.' : '' }}</small></div>
           <button class="btn small" @click="openDir(s.folder).catch(fail)">Abrir</button>
           <button class="btn small" :disabled="!!store.busy || moving" @click="folder">Cambiar</button>
         </div>
