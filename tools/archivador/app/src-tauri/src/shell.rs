@@ -1,4 +1,4 @@
-//! Windows' Explorer: «Enviar a › El Archivador» (a shortcut in the SendTo folder that opens the app with the files
+//! The system's file manager. Windows' Explorer: «Enviar a › El Archivador» (a shortcut in the SendTo folder that opens the app with the files
 //! chosen), and files dropped on the app's icon. Either way the window asks which folder of the cloud they go to.
 
 use std::path::PathBuf;
@@ -22,12 +22,14 @@ pub fn launch_files(launch: State<'_, Launch>) -> Vec<String> {
     std::mem::take(&mut *launch.0.lock().unwrap())
 }
 
+#[cfg(windows)]
 fn send_to_link() -> Option<PathBuf> {
     std::env::var("APPDATA").ok().map(|a| PathBuf::from(a).join("Microsoft\\Windows\\SendTo\\El Archivador.lnk"))
 }
 
 /// Puts or takes away «El Archivador» in the «Send to» menu. Only an installed app (a development build would
 /// leave a shortcut to itself).
+#[cfg(windows)]
 pub fn set_send_to(on: bool) {
     if cfg!(debug_assertions) {
         return;
@@ -45,16 +47,27 @@ pub fn set_send_to(on: bool) {
         quote(&exe),
         quote(&exe)
     );
-    #[cfg(windows)]
-    {
-        use std::os::windows::process::CommandExt;
-        let _ = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-            .creation_flags(0x0800_0000)
-            .status();
+    use std::os::windows::process::CommandExt;
+    let _ = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .creation_flags(0x0800_0000)
+        .status();
+}
+
+/// The same in Dolphin (KDE's, the Steam Deck's): an entry in the menu of any file or folder.
+#[cfg(target_os = "linux")]
+pub fn set_send_to(on: bool) {
+    let Some(file) = crate::linux::data_dir().parent().map(|d| d.join("kio/servicemenus/el-archivador.desktop")) else { return };
+    if !on {
+        let _ = std::fs::remove_file(file);
+        return;
     }
-    #[cfg(not(windows))]
-    let _ = script;
+    let Some(exe) = crate::linux::appimage() else { return };
+    let text = format!(
+        "[Desktop Entry]\nType=Service\nMimeType=application/octet-stream;inode/directory;\nX-KDE-ServiceTypes=KonqPopupMenu/Plugin\nX-KDE-Priority=TopLevel\nActions=send;\n\n[Desktop Action send]\nName=Enviar a El Archivador\nIcon=el-archivador\nExec={} --send %F\n",
+        crate::linux::quoted(&exe)
+    );
+    crate::linux::write_if_new(&file, text.as_bytes(), true);
 }
 
 #[tauri::command]

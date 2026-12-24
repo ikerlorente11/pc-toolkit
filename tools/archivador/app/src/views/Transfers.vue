@@ -46,6 +46,7 @@ import { confirm } from '../lib/dialogs'
 import { revealItemInDir } from '@tauri-apps/plugin-opener'
 import Icon from '../components/Icon.vue'
 import { api, bytes, eta, speed, when, type Transfer } from '../lib/api'
+import { folderOf } from '../lib/platform'
 import { store } from '../lib/store'
 
 const t = computed(() => store.transfers)
@@ -65,7 +66,7 @@ const Row = defineComponent({
     return () => {
       const x = props.x
       const pct = x.size ? Math.min(100, (x.done / x.size) * 100) : x.status === 'done' ? 100 : 0
-      const where = x.kind === 'upload' ? `a ${x.remote.split('/').slice(0, -1).join('/') || '/'}` : `a ${x.local.split('\\').slice(0, -1).join('\\')}`
+      const where = x.kind === 'upload' ? `a ${x.remote.split('/').slice(0, -1).join('/') || '/'}` : `a ${folderOf(x.local)}`
       const btn = (icon: string, title: string, on: () => void) => h('button', { class: 'icon-btn', title, onClick: on }, [h(Icon, { name: icon, size: 16 })])
       const buttons = []
       if (x.status === 'running' || x.status === 'queued') {

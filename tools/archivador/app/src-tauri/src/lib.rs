@@ -1,10 +1,11 @@
-//! El Archivador for Windows: uploads and downloads with the user's El Archivador (OpenCloud) and keeps folders of
+//! El Archivador for Windows and Linux: uploads and downloads with the user's El Archivador (OpenCloud) and keeps folders of
 //! this PC the same as folders of the cloud, like MEGA's app. It lives in the tray.
 //!
 //! - dav.rs speaks to the cloud; account.rs connects (an app password of this PC, in the credential store).
 //! - transfers.rs: the queue of uploads and downloads (TUS for big files, resumable downloads, speed limits).
 //! - cloud.rs: the window's view of the cloud and uploads/downloads by hand.
 //! - sync/: the synced folders (a journal of what was agreed, both sides looked at, reconciled, done).
+//! - linux.rs: what is different there (the AppImage in the menu, the service that works without a window).
 //! - shell.rs: «Send to» in Explorer; status.rs: the tray's icon and the state PC Toolkit shows; updater.rs.
 
 mod account;
@@ -12,6 +13,8 @@ mod cloud;
 mod config;
 mod dav;
 mod folder_icon;
+#[cfg(target_os = "linux")]
+mod linux;
 mod local;
 mod panel;
 mod shell;
@@ -24,7 +27,9 @@ use std::sync::atomic::Ordering;
 use std::sync::{Arc, Mutex};
 
 use serde::Serialize;
-use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::tray::TrayIconBuilder;
+#[cfg(not(target_os = "linux"))]
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_notification::NotificationExt;
@@ -147,6 +152,8 @@ fn apply(core: &Core, s: &config::Settings) {
 
 #[tauri::command]
 fn set_autostart(on: bool, app: AppHandle) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    linux::set_service(on);
     let launcher = app.autolaunch();
     if on { launcher.enable() } else { launcher.disable() }.map_err(|e| e.to_string())
 }
@@ -178,6 +185,62 @@ fn hand_files(app: &AppHandle, files: Vec<String>) {
     }
     show(app);
     let _ = app.emit("send", files);
+}
+
+/// Linux' trays tell nothing of clicks: a menu, with how everything is going on top (status.rs keeps it up to date).
+#[cfg(target_os = "linux")]
+fn tray_menu(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    let state = MenuItem::with_id(app, "state", "El Archivador", false, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Abrir El Archivador", true, None::<&str>)?;
+    let pause = MenuItem::with_id(app, "pause", "Pausar", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Cerrar", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&state, &PredefinedMenuItem::separator(app)?, &open, &pause, &PredefinedMenuItem::separator(app)?, &quit])?;
+    app.manage(status::TrayMenu { state, pause });
+    TrayIconBuilder::with_id("tray")
+        .icon(app.default_window_icon().cloned().expect("the app's icon"))
+        .menu(&menu)
+        .on_menu_event(|app, event| match event.id().as_ref() {
+            "open" => show(app),
+            "pause" => {
+                let core = app.state::<Arc<Core>>();
+                set_paused(&core, !core.transfers.paused.load(Ordering::Relaxed));
+            }
+            "quit" => app.exit(0),
+            _ => {}
+        })
+        .build(app)?;
+    Ok(())
+}
+
+/// The work without a window (`--service`, see linux.rs), whenever the window is not doing it.
+#[cfg(target_os = "linux")]
+pub fn service() {
+    let data = linux::data_dir();
+    let _turn = linux::wait_turn(&data);
+    let store = config::Store::load(linux::config_dir().join("archivador.json"));
+    let settings = store.get().settings;
+    let core = Arc::new(Core {
+        app: None,
+        store,
+        account: Mutex::new(account::Cache::default()),
+        transfers: transfers::Transfers::new(),
+        sync: sync::Manager::new(&data.join("sync.db")),
+    });
+    apply(&core, &settings);
+    core.transfers.load_history(data.join("history.json"));
+    transfers::start(core.clone());
+    sync::start(core.clone());
+    // ends only with a new version in its place: systemd starts that one
+    updater::watch(env!("CARGO_PKG_VERSION"));
+    core.transfers.save_history(true);
+}
+
+/// Out of the menu, the start of the system and Dolphin (`--uninstall`).
+#[cfg(target_os = "linux")]
+pub fn uninstall() {
+    shell::set_send_to(false);
+    linux::remove();
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -220,6 +283,13 @@ pub fn run() {
         .setup(move |app| {
             let config_dir = app.path().app_config_dir().expect("the app's config folder");
             let data_dir = app.path().app_local_data_dir().expect("the app's data folder");
+            // the service, if it is working, leaves the work to the window (kept until the process ends)
+            #[cfg(target_os = "linux")]
+            {
+                let turn = linux::take_turn(&data_dir).ok_or("El Archivador ya está sincronizando en otro proceso")?;
+                app.manage(Mutex::new(turn));
+                std::thread::spawn(linux::integrate);
+            }
             let store = config::Store::load(config_dir.join("archivador.json"));
             let settings = store.get().settings;
             let core = Arc::new(Core {
@@ -237,6 +307,8 @@ pub fn run() {
             // (with PC Toolkit, its tool's task starts it instead)
             if !settings.autostart_set && !cfg!(debug_assertions) && !updater::managed() {
                 let _ = app.autolaunch().enable();
+                #[cfg(target_os = "linux")]
+                std::thread::spawn(|| linux::set_service(true));
                 core.store.update(|c| c.settings.autostart_set = true);
             }
             let send_to = settings.send_to;
@@ -244,6 +316,11 @@ pub fn run() {
 
             // no Windows menu: either click opens the panel by the clock (its «⋯» has pause, the views and Salir);
             // a double click, the whole window
+            #[cfg(target_os = "linux")]
+            if !linux::from_steam() {
+                tray_menu(app)?;
+            }
+            #[cfg(not(target_os = "linux"))]
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().cloned().expect("the app's icon"))
                 .tooltip("El Archivador")
@@ -256,8 +333,11 @@ pub fn run() {
                 })
                 .build(app)?;
 
-            panel::create(app.handle())?;
-            panel::open_at_start(app.handle());
+            #[cfg(not(target_os = "linux"))]
+            {
+                panel::create(app.handle())?;
+                panel::open_at_start(app.handle());
+            }
             transfers::start(core.clone());
             sync::start(core.clone());
             status::changed(&core);
@@ -270,6 +350,12 @@ pub fn run() {
         .on_window_event(|window, event| match event {
             // closing the window leaves El Archivador in the tray, still syncing
             WindowEvent::CloseRequested { api, .. } => {
+                // from Steam there is no tray to stay in: the process ends, and the service goes on
+                #[cfg(target_os = "linux")]
+                if linux::from_steam() {
+                    window.app_handle().exit(0);
+                    return;
+                }
                 api.prevent_close();
                 let _ = window.hide();
             }

@@ -64,7 +64,7 @@
         <div v-if="!loading && !shown.length && !error" class="empty">
           <Icon name="upload" :size="32" class="faint" />
           <h3>{{ filter ? 'Nada coincide' : 'Carpeta vacía' }}</h3>
-          <p v-if="!filter">Arrastra aquí archivos o carpetas del Explorador para subirlos.</p>
+          <p v-if="!filter">Arrastra aquí archivos o carpetas {{ linux ? '' : 'del Explorador ' }}para subirlos.</p>
         </div>
         <div v-if="loading && !entries.length" class="empty"><p>Cargando…</p></div>
         <div v-if="error" class="empty">
@@ -114,7 +114,8 @@ import { confirm, pickIcon, pickLocal } from '../lib/dialogs'
 import { folderIcon, tint } from '../lib/folderIcons'
 import { openUrl } from '@tauri-apps/plugin-opener'
 import Icon from '../components/Icon.vue'
-import { api, bytes, errorText, fileKind, joinPath, parentPath, when, type Entry, type Space } from '../lib/api'
+import { linux } from '../lib/platform'
+import { api, baseName, bytes, errorText, fileKind, joinPath, parentPath, when, type Entry, type Space } from '../lib/api'
 import { store, toast } from '../lib/store'
 
 defineEmits<{ (e: 'sync-here', v: { space: string; spaceName: string; path: string }): void }>()
@@ -208,7 +209,7 @@ async function pickFolder() {
 
 async function upload(paths: string[]) {
   await api.upload(paths, space.value, path.value)
-  toast(paths.length === 1 ? `Subiendo ${paths[0].split('\\').pop()}…` : `Subiendo ${paths.length} elementos…`)
+  toast(paths.length === 1 ? `Subiendo ${baseName(paths[0])}…` : `Subiendo ${paths.length} elementos…`)
 }
 
 async function download(choose: boolean) {

@@ -55,7 +55,7 @@ pub enum Stop {
 }
 
 pub fn local_path(root: &Path, rel: &str) -> PathBuf {
-    if rel.is_empty() { root.to_path_buf() } else { root.join(rel.replace('/', "\\")) }
+    if rel.is_empty() { root.to_path_buf() } else { root.join(rel.replace('/', std::path::MAIN_SEPARATOR_STR)) }
 }
 
 fn remote_path(pair: &Pair, rel: &str) -> String {
@@ -97,7 +97,8 @@ pub fn round(core: &Core, pair: &Pair, journal: &Journal, confirmed: bool, progr
     let conn = core.conn().map_err(Stop::Cloud)?;
     let mut out = Outcome::default();
 
-    let Some(mut l) = scan::local(&root, &rules) else {
+    let mut left_here = Vec::new();
+    let Some(mut l) = scan::local(&root, &rules, &mut left_here) else {
         return Err(Stop::NoLocal(pair.local.clone()));
     };
     let j = journal.load(pair.id);
@@ -111,11 +112,12 @@ pub fn round(core: &Core, pair: &Pair, journal: &Journal, confirmed: bool, progr
         journal.put(pair.id, "", &Record { is_dir: true, etag: String::new(), fileid: root_remote.fileid, ..Default::default() });
     }
     out.skipped = remote.skipped.clone();
+    out.skipped.extend(left_here);
     out.files = l.values().filter(|x| !x.is_dir).count();
     out.bytes = l.values().map(|x| x.size).sum();
     out.conflict_copies = l.keys().filter(|p| is_conflict_copy(p.rsplit('/').next().unwrap_or(p))).cloned().collect();
 
-    // NTFS's ids only where a move may have happened: what is new here, when something agreed is gone from here
+    // the disk's file ids only where a move may have happened: what is new here, when something agreed is gone from here
     if j.keys().any(|p| !p.is_empty() && !l.contains_key(p)) {
         let fresh: Vec<String> = l.keys().filter(|p| !p.is_empty() && !j.contains_key(*p)).cloned().collect();
         for p in fresh {

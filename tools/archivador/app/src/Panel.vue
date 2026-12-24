@@ -117,6 +117,7 @@ import { listen } from '@tauri-apps/api/event'
 import { openPath, revealItemInDir } from '@tauri-apps/plugin-opener'
 import Icon from './components/Icon.vue'
 import { api, baseName, bytes, eta, speed, when, type Pair, type Space, type Transfer } from './lib/api'
+import { folderOf } from './lib/platform'
 import { start, store } from './lib/store'
 
 /**
@@ -213,7 +214,7 @@ function subText(x: Transfer) {
   if (x.status === 'failed' && x.error) return x.error
   const size = x.status === 'running' ? `${bytes(x.done)} de ${bytes(x.size)}` : bytes(x.size)
   if (x.pair !== null) return `${size} · ${pairName(x.pair)}`
-  if (x.kind === 'download') return `${size} · en ${baseName(x.local.slice(0, x.local.lastIndexOf('\\')))}`
+  if (x.kind === 'download') return `${size} · en ${baseName(folderOf(x.local))}`
   const folder = x.remote.slice(0, x.remote.lastIndexOf('/')) || '/'
   return `${size} · a ${folder === '/' ? 'la nube' : baseName(folder)}`
 }

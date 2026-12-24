@@ -28,8 +28,6 @@ rustls = { version = "0.23", default-features = false, features = ["ring", "std"
 quick-xml = "0.37"
 base64 = "0.22"
 httpdate = "1"
-# the account's app password, in the operating system's credential store (Windows Credential Manager)
-keyring = { version = "3", features = ["windows-native"] }
 # what was agreed with the cloud for every synced file (sync/journal.rs)
 rusqlite = { version = "0.32", features = ["bundled"] }
 # the synced folders, watched (ReadDirectoryChangesW)
@@ -45,6 +43,8 @@ hex = "0.4"
 trash = "5"
 
 [target.'cfg(windows)'.dependencies]
+# the account's app password, in Windows Credential Manager (on Linux, a file of its own: src/account.rs)
+keyring = { version = "3", features = ["windows-native"] }
 windows-registry = "0.6"
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Power", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 

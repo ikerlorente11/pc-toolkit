@@ -9,15 +9,23 @@
 //! with `System.IsPinnedToNameSpaceTree` and the folder's `TargetFolderPath`, listed under `Desktop\NameSpace`). Other
 //! file managers read the same keys: rustyfiles and Files show it among the cloud folders, with its picture, while the
 //! folders pinned in their own sidebar are drawn with their own folder icon whatever the folder says.
+//!
+//! On Linux, Dolphin's own file for that (`.directory`), with the same rule.
 
 use std::path::Path;
 
+#[cfg(target_os = "linux")]
+const DIRECTORY: &str = "[Desktop Entry]\nIcon=el-archivador\nX-ElArchivador=1\n";
+
+#[cfg(windows)]
 const MARK: &str = "[ElArchivador]";
 
+#[cfg(windows)]
 fn ini_of(folder: &Path) -> std::path::PathBuf {
     folder.join("desktop.ini")
 }
 
+#[cfg(windows)]
 /// The text of the file: UTF-16 with its BOM, which is what Explorer reads for any path.
 fn content(exe: &Path) -> String {
     format!(
@@ -26,6 +34,7 @@ fn content(exe: &Path) -> String {
     )
 }
 
+#[cfg(windows)]
 fn read(ini: &Path) -> Option<String> {
     let bytes = std::fs::read(ini).ok()?;
     if bytes.starts_with(&[0xFF, 0xFE]) {
@@ -36,10 +45,12 @@ fn read(ini: &Path) -> Option<String> {
     }
 }
 
+#[cfg(windows)]
 fn ours(text: &str) -> bool {
     text.contains(MARK)
 }
 
+#[cfg(windows)]
 /// A drive's root (`E:\`) takes its icon from elsewhere: nothing is written there.
 fn is_drive_root(folder: &Path) -> bool {
     folder.parent().is_none()
@@ -50,16 +61,25 @@ pub fn set(folder: &Path, pair: u64) {
     if !folder.is_dir() {
         return;
     }
-    let Ok(exe) = std::env::current_exe() else { return };
+    #[cfg(target_os = "linux")]
+    {
+        let _ = pair;
+        let file = folder.join(".directory");
+        if !file.exists() {
+            let _ = std::fs::write(file, DIRECTORY);
+        }
+    }
     #[cfg(windows)]
-    nav_pane::set(folder, pair, &exe);
-    #[cfg(not(windows))]
-    let _ = pair;
-    if !is_drive_root(folder) {
-        set_ini(folder, &exe);
+    {
+        let Ok(exe) = std::env::current_exe() else { return };
+        nav_pane::set(folder, pair, &exe);
+        if !is_drive_root(folder) {
+            set_ini(folder, &exe);
+        }
     }
 }
 
+#[cfg(windows)]
 fn set_ini(folder: &Path, exe: &Path) {
     let ini = ini_of(folder);
     let want = content(exe);
@@ -84,13 +104,22 @@ fn set_ini(folder: &Path, exe: &Path) {
 
 /// Takes the icon off a folder that is no longer synced, and the folder out of the navigation pane.
 pub fn clear(folder: &Path, pair: u64) {
+    #[cfg(target_os = "linux")]
+    {
+        let _ = pair;
+        let file = folder.join(".directory");
+        if std::fs::read_to_string(&file).is_ok_and(|t| t == DIRECTORY) {
+            let _ = std::fs::remove_file(file);
+        }
+    }
     #[cfg(windows)]
-    nav_pane::clear(pair);
-    #[cfg(not(windows))]
-    let _ = pair;
-    clear_ini(folder);
+    {
+        nav_pane::clear(pair);
+        clear_ini(folder);
+    }
 }
 
+#[cfg(windows)]
 fn clear_ini(folder: &Path) {
     let ini = ini_of(folder);
     if !read(&ini).is_some_and(|t| ours(&t)) {
@@ -120,6 +149,7 @@ fn set_attr(path: &Path, bits: u32, on: bool) {
     }
 }
 
+#[cfg(windows)]
 /// `desktop.ini` hidden and system (as Windows leaves its own)
 fn attributes(ini: &Path, on: bool) {
     #[cfg(windows)]
@@ -131,6 +161,7 @@ fn attributes(ini: &Path, on: bool) {
     let _ = (ini, on);
 }
 
+#[cfg(windows)]
 /// The read-only mark of the folder, which makes Explorer read its `desktop.ini`
 fn mark_folder(folder: &Path, on: bool) {
     #[cfg(windows)]
@@ -142,6 +173,7 @@ fn mark_folder(folder: &Path, on: bool) {
     let _ = (folder, on);
 }
 
+#[cfg(windows)]
 /// Explorer redraws the folder now instead of when its cache is next read.
 fn refresh(folder: &Path) {
     #[cfg(windows)]
@@ -238,7 +270,7 @@ fn refresh_all() {
     unsafe { SHChangeNotify(SHCNE_ASSOCCHANGED, SHCNF_IDLIST, None, None) };
 }
 
-#[cfg(test)]
+#[cfg(all(test, windows))]
 mod tests {
     use super::*;
 

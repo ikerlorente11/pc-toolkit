@@ -4,7 +4,10 @@
 //! installed: its scheduled task exists) updates it too, but never while it is open: whichever comes first, the other
 //! then finds it up to date. (Before, with PC Toolkit the app waited for it: a new version took up to six hours.)
 //!
-//! The same file in La Estantería, El Reproductor and El Archivador; only the constants change.
+//! On Linux the release's AppImage takes the place of the one running, and the service (which has no window to ask) looks
+//! for new versions by itself (`watch`).
+//!
+//! The same file in La Estantería, El Reproductor and El Archivador; only the constants change (Linux: in El Archivador and Partidas).
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -16,7 +19,10 @@ use tauri::{AppHandle, Manager, Runtime, State};
 const RELEASES: &str = "https://api.github.com/repos/ikerlorente11/pc-toolkit/releases?per_page=100";
 /// the app's release tags: `<TAG>v<version>`
 const TAG: &str = "archivador-";
+/// what its installer's name ends with
+const ASSET: &str = if cfg!(windows) { "setup.exe" } else { ".AppImage" };
 /// PC Toolkit's scheduled task for this app's tool (it exists while the tool is installed)
+#[cfg(windows)]
 const TASK: &str = "PcToolkitArchivador";
 
 #[derive(Default)]
@@ -76,11 +82,62 @@ fn latest() -> Result<Option<(String, String)>, String> {
             continue;
         }
         let Some(version) = tag.strip_prefix(TAG).and_then(|t| t.strip_prefix('v')) else { continue };
-        if let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with("setup.exe"))) {
+        if let Some(a) = r["assets"].as_array().into_iter().flatten().find(|a| a["name"].as_str().is_some_and(|n| n.ends_with(ASSET))) {
             return Ok(Some((version.to_string(), a["browser_download_url"].as_str().unwrap_or_default().to_string())));
         }
     }
     Ok(None)
+}
+
+/// A version newer than this one, if there is any: downloaded, and which it is.
+fn fetch(current: &str) -> Result<Option<(PathBuf, String)>, String> {
+    // Linux: beside the AppImage it replaces (none in a development build: nothing to replace)
+    #[cfg(target_os = "linux")]
+    let Some(folder) = crate::linux::appimage().and_then(|a| a.parent().map(PathBuf::from)) else { return Ok(None) };
+    #[cfg(not(target_os = "linux"))]
+    let folder = std::env::temp_dir();
+    let Some((version, url)) = latest()? else { return Ok(None) };
+    if !newer(&version, current) {
+        return Ok(None);
+    }
+    let name = url.rsplit('/').next().unwrap_or("setup.exe");
+    let file = folder.join(if cfg!(windows) { name.to_string() } else { format!(".{name}.new") });
+    let res = ureq::AgentBuilder::new().timeout_read(Duration::from_secs(120)).build().get(&url)
+        .set("User-Agent", "pc-toolkit-app-updater").call().map_err(|e| e.to_string())?;
+    let size = res.header("Content-Length").and_then(|n| n.parse::<u64>().ok());
+    let part = file.with_extension("part");
+    let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
+    let got = std::io::copy(&mut res.into_reader(), &mut out).map_err(|e| e.to_string())?;
+    drop(out);
+    if size.is_some_and(|s| s != got) {
+        let _ = std::fs::remove_file(&part);
+        return Err("la descarga de la versión nueva se cortó".into());
+    }
+    std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
+    Ok(Some((file, version)))
+}
+
+/// The service: a new version is looked for a few minutes after starting and every six hours; it comes back when one has
+/// taken the place of this one.
+#[cfg(target_os = "linux")]
+pub fn watch(current: &str) {
+    std::thread::sleep(Duration::from_secs(300));
+    loop {
+        if let Ok(Some((file, _))) = fetch(current) {
+            if replace(&file) {
+                return;
+            }
+        }
+        std::thread::sleep(Duration::from_secs(6 * 3600));
+    }
+}
+
+/// The new AppImage in the place of this one (the one running goes on with its own until it ends).
+#[cfg(target_os = "linux")]
+fn replace(new: &std::path::Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    let Some(old) = crate::linux::appimage() else { return false };
+    std::fs::set_permissions(new, std::fs::Permissions::from_mode(0o755)).is_ok() && std::fs::rename(new, old).is_ok()
 }
 
 /// Looks for a newer version and downloads it (to install on asking or on closing), with PC Toolkit or without it.
@@ -95,19 +152,8 @@ pub async fn update_check<R: Runtime>(app: AppHandle<R>) -> Result<UpdateStatus,
             status.latest = Some(v.clone());
             return Ok(status);
         }
-        let Some((version, url)) = latest()? else { return Ok(status) };
-        if !newer(&version, &current) {
-            return Ok(status);
-        }
+        let Some((file, version)) = fetch(&current)? else { return Ok(status) };
         status.latest = Some(version.clone());
-        let file = std::env::temp_dir().join(url.rsplit('/').next().unwrap_or("setup.exe"));
-        let res = ureq::AgentBuilder::new().timeout_read(Duration::from_secs(120)).build().get(&url)
-            .set("User-Agent", "pc-toolkit-app-updater").call().map_err(|e| e.to_string())?;
-        let part = file.with_extension("part");
-        let mut out = std::fs::File::create(&part).map_err(|e| e.to_string())?;
-        std::io::copy(&mut res.into_reader(), &mut out).map_err(|e| e.to_string())?;
-        drop(out);
-        std::fs::rename(&part, &file).map_err(|e| e.to_string())?;
         *updater.ready.lock().unwrap() = Some((file, version.clone()));
         status.ready = Some(version);
         Ok(status)
@@ -118,6 +164,12 @@ pub async fn update_check<R: Runtime>(app: AppHandle<R>) -> Result<UpdateStatus,
 
 /// Runs the installer downloaded, silently, once this app has closed; `reopen`: the app opens again after.
 fn launch_installer(setup: &PathBuf, reopen: bool) {
+    #[cfg(target_os = "linux")]
+    if replace(setup) && reopen {
+        if let Some(exe) = crate::linux::appimage() {
+            let _ = crate::linux::system("sh").args(["-c", "sleep 2; exec \"$0\""]).arg(exe).spawn();
+        }
+    }
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;

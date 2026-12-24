@@ -225,7 +225,7 @@ fn upload_folder(core: &Core, conn: &Conn, dir: &Path, space: &str, target: &str
     let mut files = Vec::new();
     for entry in walkdir::WalkDir::new(dir).min_depth(1).sort_by_file_name().into_iter().filter_map(Result::ok) {
         let Ok(rel) = entry.path().strip_prefix(dir) else { continue };
-        let rel = rel.to_string_lossy().replace('\\', "/");
+        let rel = crate::sync::slashes(rel);
         let remote = dav::join(target, &rel);
         if entry.file_type().is_dir() {
             conn.mkcol(space, &remote)?;
@@ -273,7 +273,7 @@ pub fn cloud_download(core: State<'_, Arc<Core>>, items: Vec<Pick>, space: Strin
                 let base = dav::clean(&item.path);
                 for e in all {
                     let rel = e.path.strip_prefix(&base).unwrap_or(&e.path).trim_start_matches('/');
-                    let local = root.join(rel.replace('/', "\\"));
+                    let local = crate::sync::local_path(&root, rel);
                     if e.is_dir {
                         std::fs::create_dir_all(&local).map_err(|err| DavError::Local(err.to_string()))?;
                     } else {
@@ -298,7 +298,10 @@ pub fn downloads_dir(core: State<'_, Arc<Core>>) -> String {
         .settings
         .download_dir
         .filter(|d| Path::new(d).is_dir())
-        .or_else(|| std::env::var("USERPROFILE").ok().map(|h| format!("{h}\\Downloads")))
+        .or_else(|| {
+            use tauri::Manager;
+            core.app.as_ref().and_then(|a| a.path().download_dir().ok()).map(|d| d.display().to_string())
+        })
         .unwrap_or_default()
 }
 

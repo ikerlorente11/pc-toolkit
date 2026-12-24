@@ -1,5 +1,5 @@
 //! The account: connecting (the account's password, typed once, becomes an app password of this PC, which is all
-//! that is kept, in Windows' credential store), and the connection everything else uses, through the address at
+//! that is kept, in Windows' credential store or, on Linux, in a file only the user can read), and the connection everything else uses, through the address at
 //! home when it answers.
 
 use std::sync::Arc;
@@ -13,20 +13,57 @@ use crate::dav::{self, Conn, DavError};
 use crate::Core;
 
 /// The secrets' service in the credential store; the account is `<user>@<address>`.
+#[cfg(windows)]
 const SERVICE: &str = "El Archivador";
 
 fn secret_key(account: &Account) -> String {
     format!("{}@{}", account.user, account.url)
 }
 
+/// Linux: a file of its own that only the user can read. Not the desktop's wallet: without a desktop session (the Steam
+/// Deck's Game Mode) nothing opens it. It is an app password: it can be revoked, and is not the account's.
+#[cfg(target_os = "linux")]
+fn secret_file() -> std::path::PathBuf {
+    crate::linux::config_dir().join("secret.json")
+}
+
+#[cfg(target_os = "linux")]
+fn secret_get(account: &Account) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(secret_file()).ok()?).ok()?;
+    (v["account"].as_str()? == secret_key(account)).then(|| v["secret"].as_str().map(String::from))?
+}
+
+#[cfg(target_os = "linux")]
+fn secret_set(account: &Account, secret: &str) -> Result<(), String> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let path = secret_file();
+    let write = || -> std::io::Result<()> {
+        std::fs::create_dir_all(path.parent().unwrap())?;
+        // made again, so that it never keeps wider permissions than these
+        let _ = std::fs::remove_file(&path);
+        let mut f = std::fs::OpenOptions::new().write(true).create_new(true).mode(0o600).open(&path)?;
+        f.write_all(serde_json::json!({ "account": secret_key(account), "secret": secret }).to_string().as_bytes())
+    };
+    write().map_err(|e| format!("No se pudo guardar la contraseña: {e}"))
+}
+
+#[cfg(target_os = "linux")]
+fn secret_delete(_: &Account) {
+    let _ = std::fs::remove_file(secret_file());
+}
+
+#[cfg(windows)]
 fn secret_get(account: &Account) -> Option<String> {
     keyring::Entry::new(SERVICE, &secret_key(account)).ok()?.get_password().ok()
 }
 
+#[cfg(windows)]
 fn secret_set(account: &Account, secret: &str) -> Result<(), String> {
     keyring::Entry::new(SERVICE, &secret_key(account)).and_then(|e| e.set_password(secret)).map_err(|e| format!("No se pudo guardar la contraseña en Windows: {e}"))
 }
 
+#[cfg(windows)]
 fn secret_delete(account: &Account) {
     if let Ok(e) = keyring::Entry::new(SERVICE, &secret_key(account)) {
         let _ = e.delete_credential();
@@ -129,6 +166,10 @@ pub fn view(core: &Core) -> AccountView {
 }
 
 pub fn computer() -> String {
+    #[cfg(target_os = "linux")]
+    if let Some(name) = std::fs::read_to_string("/proc/sys/kernel/hostname").ok().map(|n| n.trim().to_string()).filter(|n| !n.is_empty()) {
+        return name;
+    }
     std::env::var("COMPUTERNAME").unwrap_or_else(|_| "este PC".into())
 }
 

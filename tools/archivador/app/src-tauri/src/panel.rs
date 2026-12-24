@@ -4,6 +4,8 @@
 //! It is a second window of the same page (`src/main.ts` mounts `Panel.vue` when the window is "panel"), made hidden
 //! at start so that it shows at once.
 
+#![cfg_attr(target_os = "linux", allow(dead_code))] // (Linux: a menu instead, see lib.rs)
+
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

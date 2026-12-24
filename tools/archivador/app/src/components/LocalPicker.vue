@@ -51,6 +51,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, ref } from 'vue'
 import Icon from './Icon.vue'
+import { linux, sep } from '../lib/platform'
 import { api, bytes, errorText, fileKind, type LocalEntry, type Place } from '../lib/api'
 
 /** This PC's files and folders, in the app's look (instead of Windows' dialogs). Remembers where it was left. */
@@ -75,7 +76,7 @@ const making = ref(false)
 const newName = ref('')
 const newInput = ref<HTMLInputElement | null>(null)
 
-const norm = (p: string) => p.replace(/[\\/]+$/, '').toLowerCase()
+const norm = (p: string) => (linux ? p.replace(/\/+$/, '') : p.replace(/[\\/]+$/, '').toLowerCase())
 const sameDir = (a: string, b: string) => norm(a) === norm(b)
 
 async function go(p: string) {
@@ -121,8 +122,7 @@ async function startMaking() {
 }
 
 async function make() {
-  const sep = path.value.endsWith('\\') ? '' : '\\'
-  const target = `${path.value}${sep}${newName.value.trim()}`
+  const target = `${path.value}${path.value.endsWith(sep) ? '' : sep}${newName.value.trim()}`
   try {
     await api.localMkdir(target)
     newName.value = ''

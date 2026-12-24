@@ -17,7 +17,9 @@ use crate::dav::{self, Conn, DavError};
 /// Names never synced: Windows' and Office's own files and what is being downloaded or written.
 pub fn ignored_name(name: &str) -> bool {
     let lower = name.to_lowercase();
-    matches!(lower.as_str(), "desktop.ini" | "thumbs.db" | "ehthumbs.db" | ".ds_store" | "$recycle.bin" | "system volume information")
+    matches!(lower.as_str(), "desktop.ini" | ".directory" | "thumbs.db" | "ehthumbs.db" | ".ds_store" | "$recycle.bin" | "system volume information")
+        // the bin of a disk of its own, on Linux
+        || lower.starts_with(".trash-")
         || lower.starts_with("~$")
         || lower.starts_with(".~lock.")
         || lower.ends_with(crate::transfers::PART)
@@ -91,6 +93,20 @@ fn under(anchor: &str, rel: &str) -> bool {
     r == a || r.starts_with(&format!("{a}/"))
 }
 
+/// The path inside a folder as the journal and the cloud write it. (On Linux a `\` is a letter like any other: those
+/// names are left out, see `bad_here`.)
+pub fn slashes(rel: &Path) -> String {
+    let rel = rel.to_string_lossy();
+    if cfg!(windows) { rel.replace('\\', "/") } else { rel.into_owned() }
+}
+
+/// A name that cannot be on this system, or cannot go to the cloud and back the same: left out **on both sides**. (Left
+/// out on one only, it would look deleted there, and be deleted on the other.) On Linux almost any name goes: Windows'
+/// PCs leave on the cloud the ones they cannot have.
+pub fn bad_here(name: &str) -> bool {
+    if cfg!(windows) { bad_for_windows(name) } else { name.is_empty() || name.chars().any(|c| c == '\\' || c == '\u{FFFD}' || (c as u32) < 32) }
+}
+
 /// A name a Windows folder cannot have (it stays on the cloud only).
 pub fn bad_for_windows(name: &str) -> bool {
     const RESERVED: [&str; 22] = [
@@ -108,16 +124,24 @@ pub fn mtime_ms(meta: &std::fs::Metadata) -> i64 {
     crate::mtime_ms(meta)
 }
 
-/// This PC's folder. `None`: the folder is not there (a disk not plugged in): nothing may be decided from that.
-pub fn local(root: &Path, rules: &Rules) -> Option<BTreeMap<String, Local>> {
+/// This PC's folder (`skipped`: what it has that cannot be synced). `None`: the folder is not there (a disk not plugged in): nothing may be decided from that.
+pub fn local(root: &Path, rules: &Rules, skipped: &mut Vec<(String, String)>) -> Option<BTreeMap<String, Local>> {
     if !root.is_dir() {
         return None;
     }
     let mut out = BTreeMap::new();
     out.insert(String::new(), Local { is_dir: true, ..Default::default() });
     let walker = walkdir::WalkDir::new(root).min_depth(1).follow_links(false).into_iter().filter_entry(|e| {
-        let rel = e.path().strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
-        !rules.ignored(&rel)
+        let rel = e.path().strip_prefix(root).map(slashes).unwrap_or_default();
+        if rules.ignored(&rel) {
+            return false;
+        }
+        // (Windows cannot have them here)
+        if !cfg!(windows) && bad_here(&e.file_name().to_string_lossy()) {
+            skipped.push((rel, "su nombre no se puede sincronizar".into()));
+            return false;
+        }
+        true
     });
     for entry in walker {
         let Ok(entry) = entry else { continue };
@@ -127,7 +151,7 @@ pub fn local(root: &Path, rules: &Rules) -> Option<BTreeMap<String, Local>> {
             continue;
         }
         let Ok(meta) = entry.metadata() else { continue };
-        let rel = entry.path().strip_prefix(root).map(|r| r.to_string_lossy().replace('\\', "/")).unwrap_or_default();
+        let rel = entry.path().strip_prefix(root).map(slashes).unwrap_or_default();
         out.insert(rel, Local { is_dir: ft.is_dir(), size: if ft.is_dir() { 0 } else { meta.len() }, mtime_ms: mtime_ms(&meta), id: None });
     }
     Some(out)
@@ -146,9 +170,14 @@ pub fn file_id(path: &Path) -> Option<String> {
     Some(format!("{:x}-{:x}{:08x}", info.dwVolumeSerialNumber, info.nFileIndexHigh, info.nFileIndexLow))
 }
 
+/// The inode and when it was made: a number freed by a deleted file goes to the next one, but not its date. Without
+/// that date (some disks) there is no id: a move is a deletion and a new file.
 #[cfg(not(windows))]
-pub fn file_id(_: &Path) -> Option<String> {
-    None
+pub fn file_id(path: &Path) -> Option<String> {
+    use std::os::unix::fs::MetadataExt;
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    let born = meta.created().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_nanos();
+    (born > 0).then(|| format!("{:x}-{born:x}", meta.ino()))
 }
 
 /// The SHA1 of a file of this PC (lowercase hex).
@@ -195,11 +224,11 @@ pub fn remote(conn: &Conn, space: &str, root: &str, journal: &BTreeMap<String, R
             if rules.ignored(&rel) {
                 continue;
             }
-            if bad_for_windows(&e.name) {
-                scan.skipped.push((rel, "su nombre no vale en Windows".into()));
+            if bad_here(&e.name) {
+                scan.skipped.push((rel, if cfg!(windows) { "su nombre no vale en Windows" } else { "su nombre no se puede sincronizar" }.into()));
                 continue;
             }
-            if !seen.insert(e.name.to_lowercase()) {
+            if cfg!(windows) && !seen.insert(e.name.to_lowercase()) {
                 scan.skipped.push((rel, "hay otro con el mismo nombre en otras mayúsculas".into()));
                 continue;
             }
@@ -288,6 +317,24 @@ mod tests {
         assert!(!bad_for_windows("Año 2026 (copia).pdf"));
     }
 
+    /// What cannot be synced is left out on this side too (and said), and what only Windows cannot have goes.
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_names() {
+        assert!(bad_here("a\\b") && bad_here("a\nb"));
+        assert!(!bad_here("a:b") && !bad_here("nul.txt") && !bad_here("fin."));
+        let dir = std::env::temp_dir().join(format!("archivador-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        for n in ["a:b", "a\\b", "Uno.txt", "uno.txt"] {
+            std::fs::write(dir.join(n), "x").unwrap();
+        }
+        let mut skipped = vec![];
+        let l = local(&dir, &Rules::new(&[]), &mut skipped).unwrap();
+        assert_eq!(l.keys().map(String::as_str).collect::<Vec<_>>(), vec!["", "Uno.txt", "a:b", "uno.txt"]);
+        assert_eq!(skipped.len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn local_walk_and_ids() {
         let dir = std::env::temp_dir().join(format!("archivador-scan-{}", std::process::id()));
@@ -295,18 +342,16 @@ mod tests {
         std::fs::create_dir_all(dir.join("sub")).unwrap();
         std::fs::write(dir.join("sub/a.txt"), "hola").unwrap();
         std::fs::write(dir.join("Thumbs.db"), "x").unwrap();
-        let l = local(&dir, &Rules::new(&[])).unwrap();
+        let l = local(&dir, &Rules::new(&[]), &mut vec![]).unwrap();
         let keys: Vec<&String> = l.keys().collect();
         assert_eq!(keys, vec!["", "sub", "sub/a.txt"]);
         assert_eq!(l["sub/a.txt"].size, 4);
-        assert!(local(&dir.join("no-existe"), &Rules::new(&[])).is_none());
-        #[cfg(windows)]
-        {
-            let before = file_id(&dir.join("sub/a.txt")).unwrap();
-            std::fs::rename(dir.join("sub/a.txt"), dir.join("b.txt")).unwrap();
-            assert_eq!(file_id(&dir.join("b.txt")).unwrap(), before);
-        }
-        let moved = if cfg!(windows) { dir.join("b.txt") } else { dir.join("sub/a.txt") };
+        assert!(local(&dir.join("no-existe"), &Rules::new(&[]), &mut vec![]).is_none());
+        let before = file_id(&dir.join("sub/a.txt"));
+        assert!(before.is_some() || !cfg!(windows));
+        let moved = dir.join("b.txt");
+        std::fs::rename(dir.join("sub/a.txt"), &moved).unwrap();
+        assert_eq!(file_id(&moved), before);
         assert_eq!(sha1_file(&moved).unwrap(), "99800b85d3383e3a2fb45eb7d0066a4879a9dad0");
         let _ = std::fs::remove_dir_all(&dir);
     }

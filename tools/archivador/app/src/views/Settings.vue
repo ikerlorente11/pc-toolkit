@@ -50,18 +50,20 @@
     </div>
 
     <div class="card group" v-if="s">
-      <h2>Windows</h2>
-      <p class="muted">En la bandeja (junto al reloj): <strong>un clic</strong> (con cualquier botón) en el icono de El Archivador abre el panel con cómo va todo, y en su menú «⋯» están pausar y salir; <strong>doble clic</strong>, esta ventana.</p>
+      <h2>{{ linux ? 'Sistema' : 'Windows' }}</h2>
+      <p v-if="linux" class="muted">Al cerrar esta ventana sigue en la bandeja; en el Modo Juego de la Steam Deck, donde no hay bandeja, sigue el servicio en segundo plano.</p>
+      <p v-else class="muted">En la bandeja (junto al reloj): <strong>un clic</strong> (con cualquier botón) en el icono de El Archivador abre el panel con cómo va todo, y en su menú «⋯» están pausar y salir; <strong>doble clic</strong>, esta ventana.</p>
       <p v-if="s.managed" class="muted">Se inicia con Windows desde PC Toolkit (la herramienta El Archivador), en la bandeja, sincronizando.</p>
-      <label v-else class="toggle"><input type="checkbox" v-model="s.autostart" @change="api.autostart(s!.autostart)" /> <span>Iniciar con Windows <small class="muted">(en la bandeja, sincronizando)</small></span></label>
-      <label class="toggle"><input type="checkbox" v-model="s.send_to" @change="api.sendTo(s!.send_to)" /> <span>«El Archivador» en el menú <em>Enviar a</em> del Explorador</span></label>
-      <label class="toggle"><input type="checkbox" v-model="s.notify" @change="save" /> <span>Avisos de Windows <small class="muted">(conflictos, borrados por confirmar, carpetas detenidas)</small></span></label>
+      <label v-else class="toggle"><input type="checkbox" v-model="s.autostart" @change="api.autostart(s!.autostart)" /> <span>{{ linux ? 'Sincronizar siempre' : 'Iniciar con Windows' }} <small class="muted">{{ linux ? '(desde que se enciende, también en Modo Juego y sin abrir la app)' : '(en la bandeja, sincronizando)' }}</small></span></label>
+      <label class="toggle"><input type="checkbox" v-model="s.send_to" @change="api.sendTo(s!.send_to)" /> <span v-if="linux">«Enviar a El Archivador» en el menú de los archivos en Dolphin</span><span v-else>«El Archivador» en el menú <em>Enviar a</em> del Explorador</span></label>
+      <label class="toggle"><input type="checkbox" v-model="s.notify" @change="save" /> <span>{{ linux ? 'Avisos' : 'Avisos de Windows' }} <small class="muted">(conflictos, borrados por confirmar, carpetas detenidas)</small></span></label>
     </div>
 
     <div class="card group" v-if="s">
       <h2>Acerca de</h2>
-      <p class="muted">El Archivador {{ s.version }} para Windows · {{ s.computer }}</p>
-      <p class="muted">Se actualiza solo. Si lo tienes con PC Toolkit, también desde su gestor.</p>
+      <p class="muted">El Archivador {{ s.version }} para {{ linux ? 'Linux' : 'Windows' }} · {{ s.computer }}</p>
+      <p v-if="linux" class="muted">Se actualiza solo.</p>
+      <p v-else class="muted">Se actualiza solo. Si lo tienes con PC Toolkit, también desde su gestor.</p>
     </div>
   </section>
 </template>
@@ -70,6 +72,7 @@
 import { onMounted, ref } from 'vue'
 import Select from '../components/Select.vue'
 import { confirm, pickLocal } from '../lib/dialogs'
+import { linux } from '../lib/platform'
 import { api, errorText, type Settings } from '../lib/api'
 import { store, toast } from '../lib/store'
 

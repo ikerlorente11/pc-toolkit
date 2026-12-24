@@ -67,7 +67,7 @@ impl World {
         Ok(out)
     }
     fn path(&self, side: &str, rel: &str) -> PathBuf {
-        self.dir.join(side).join(rel.replace('/', "\\"))
+        engine::local_path(&self.dir.join(side), rel)
     }
 }
 

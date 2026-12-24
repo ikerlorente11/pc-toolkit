@@ -74,6 +74,13 @@ pub fn overall(core: &Core) -> Overall {
     o
 }
 
+/// Linux: the tray's menu, whose first line says how everything is going.
+#[cfg(target_os = "linux")]
+pub struct TrayMenu {
+    pub state: tauri::menu::MenuItem<tauri::Wry>,
+    pub pause: tauri::menu::MenuItem<tauri::Wry>,
+}
+
 static LAST: Mutex<Option<Overall>> = Mutex::new(None);
 
 /// Something changed: the tray and `status.json`, if what they say is different.
@@ -92,6 +99,11 @@ pub fn changed(core: &Core) {
         let mut v = serde_json::to_value(&o).unwrap_or_default();
         v["updated"] = serde_json::json!(crate::now());
         let _ = std::fs::write(dir.join("status.json"), serde_json::to_vec_pretty(&v).unwrap_or_default());
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(menu) = app.try_state::<TrayMenu>() {
+        let _ = menu.state.set_text(&o.text);
+        let _ = menu.pause.set_text(if o.state == "paused" { "Reanudar" } else { "Pausar" });
     }
     if let Some(tray) = app.tray_by_id("tray") {
         let _ = tray.set_tooltip(Some(format!("El Archivador · {}", o.text)));

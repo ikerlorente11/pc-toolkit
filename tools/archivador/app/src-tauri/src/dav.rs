@@ -175,7 +175,7 @@ pub fn agent() -> ureq::Agent {
                 .timeout_read(Duration::from_secs(120))
                 .timeout_write(Duration::from_secs(120))
                 .max_idle_connections_per_host(12)
-                .user_agent(concat!("ElArchivador/", env!("CARGO_PKG_VERSION"), " (Windows)"));
+                .user_agent(if cfg!(windows) { concat!("ElArchivador/", env!("CARGO_PKG_VERSION"), " (Windows)") } else { concat!("ElArchivador/", env!("CARGO_PKG_VERSION"), " (Linux)") });
             #[cfg(debug_assertions)]
             #[allow(deprecated)]
             if std::env::var("ARCHIVADOR_INSECURE").as_deref() == Ok("1") {

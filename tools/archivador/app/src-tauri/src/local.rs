@@ -92,7 +92,17 @@ fn drives() -> Vec<Place> {
 
 #[cfg(not(windows))]
 fn drives() -> Vec<Place> {
-    vec![Place { name: "/".into(), path: "/".into(), kind: "drive" }]
+    // what is plugged in or in the card reader (the Steam Deck's microSD goes to /run/media)
+    let mounts = std::fs::read_to_string("/proc/mounts").unwrap_or_default();
+    let mut out: Vec<Place> = mounts
+        .lines()
+        .filter_map(|l| l.split(' ').nth(1))
+        .map(|p| p.replace("\\040", " "))
+        .filter(|p| ["/run/media/", "/media/", "/mnt/"].iter().any(|d| p.starts_with(d)))
+        .map(|p| Place { name: p.rsplit('/').next().unwrap_or(&p).to_string(), path: p, kind: "usb" })
+        .collect();
+    out.push(Place { name: "Sistema".into(), path: "/".into(), kind: "drive" });
+    out
 }
 
 fn hidden(meta: &std::fs::Metadata, name: &str) -> bool {
@@ -118,7 +128,7 @@ pub fn local_list(path: String, files: bool) -> Result<LocalListing, String> {
     let dir = PathBuf::from(&path);
     let read = std::fs::read_dir(&dir).map_err(|e| match e.kind() {
         std::io::ErrorKind::NotFound => format!("No existe {path}"),
-        std::io::ErrorKind::PermissionDenied => format!("Windows no deja entrar en {path}"),
+        std::io::ErrorKind::PermissionDenied => format!("{} no deja entrar en {path}", if cfg!(windows) { "Windows" } else { "El sistema" }),
         _ => format!("No se pudo abrir {path}: {e}"),
     })?;
     let mut entries: Vec<LocalEntry> = read

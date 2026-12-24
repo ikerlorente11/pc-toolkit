@@ -62,7 +62,7 @@
           <ul class="paths"><li v-for="[f, why] in p.status.failures.slice(0, 30)" :key="f"><strong>{{ f }}</strong> — {{ why }}</li></ul>
         </details>
         <details v-if="p.status.skipped.length" class="issues">
-          <summary>{{ p.status.skipped.length }} solo en El Archivador (no pueden estar en Windows)</summary>
+          <summary>{{ p.status.skipped.length }} {{ linux ? 'sin sincronizar (por su nombre)' : 'solo en El Archivador (no pueden estar en Windows)' }}</summary>
           <ul class="paths"><li v-for="[f, why] in p.status.skipped.slice(0, 30)" :key="f"><strong>{{ f }}</strong> — {{ why }}</li></ul>
         </details>
 
@@ -87,7 +87,7 @@
             <label class="field">
               <span>Carpeta de este PC</span>
               <div class="pick">
-                <input class="input" v-model="wizard.local" placeholder="C:\Users\…\Documentos" />
+                <input class="input" v-model="wizard.local" :placeholder="linux ? '/home/deck/Documents' : 'C:\\Users\\…\\Documentos'" />
                 <button type="button" class="btn" @click="pickLocal">Elegir…</button>
               </div>
               <small>Si no existe, se crea.</small>
@@ -140,6 +140,7 @@ import Icon from '../components/Icon.vue'
 import FolderPicker from '../components/FolderPicker.vue'
 import ExcludeTree from '../components/ExcludeTree.vue'
 import { api, bytes, baseName, errorText, when, type Mode, type Pair } from '../lib/api'
+import { linux, sep } from '../lib/platform'
 import { store, toast } from '../lib/store'
 
 const modeText: Record<Mode, string> = { both: 'En los dos sentidos', up: 'Solo subir', down: 'Solo bajar' }
@@ -230,7 +231,7 @@ function phaseText(p: Pair) {
 }
 
 async function reveal(root: string, rel: string) {
-  try { await revealItemInDir(`${root}\\${rel.replace(/\//g, '\\')}`) } catch (e) { toast(errorText(e), true) }
+  try { await revealItemInDir(`${root}${sep}${rel.replace(/\//g, sep)}`) } catch (e) { toast(errorText(e), true) }
 }
 </script>
 

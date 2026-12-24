@@ -18,7 +18,8 @@ use serde::Serialize;
 use tauri::State;
 
 pub use journal::Journal;
-pub use scan::ignored_name;
+pub use engine::local_path;
+pub use scan::{ignored_name, slashes};
 
 use crate::config::{Mode, Pair};
 use crate::dav::{self, DavError};
@@ -369,6 +370,9 @@ pub fn pairs_get(core: State<'_, Arc<Core>>) -> Vec<PairView> {
 }
 
 fn norm(path: &str) -> String {
+    if !cfg!(windows) {
+        return format!("{}/", path.trim().trim_end_matches('/'));
+    }
     let p = path.trim().trim_end_matches(['\\', '/']).replace('/', "\\").to_lowercase();
     format!("{p}\\")
 }
