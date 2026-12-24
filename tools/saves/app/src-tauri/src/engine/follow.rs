@@ -103,7 +103,13 @@ fn set_apart(s: &Store, key: &str, a: Option<Apart>) -> Res<()> {
 /// More files to copy of each game than the ones Ludusavi knows of here: what its other version keeps (Hollow Knight's
 /// mods, which its list only has for Windows).
 pub fn extra(s: &Store) -> BTreeMap<String, BTreeSet<String>> {
-    s.read(EXTRA).ok().flatten().unwrap_or_default()
+    let mut all: BTreeMap<String, BTreeSet<String>> = s.read(EXTRA).ok().flatten().unwrap_or_default();
+    // Its mods' data, which its list does not have (engine.ps1 has it too)
+    if cfg!(target_os = "linux") {
+        let dir = super::literal(&s.home.join(".config/unity3d/Team Cherry/Hollow Knight").to_string_lossy());
+        all.entry("Hollow Knight".into()).or_default().extend([format!("{dir}/*.json"), format!("{dir}/*.json.bak")]);
+    }
+    all
 }
 
 /// The other device with something this one has not seen.

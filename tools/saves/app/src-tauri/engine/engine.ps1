@@ -114,12 +114,15 @@ function Update-SavesEngine([string[]]$Skip) {
         foreach ($g in $e.Games) { @{ name = $g.Key; files = @($g.Files | ForEach-Object { ConvertTo-GlobPath $_ }) } }
     }) + @($c.Custom | Where-Object { $off -notcontains 'custom' } | ForEach-Object { @{ name = $_.Name; files = @(ConvertTo-GlobPath $_.Path) } })
     # Lo que el mismo juego guarda en otro equipo y Ludusavi no conoce en este (lo apunta follow.rs)
-    $extra = Read-SavesJson 'extra.json'
-    if ($extra) {
-        foreach ($p in $extra.PSObject.Properties) {
-            $g = $custom | Where-Object { $_.name -eq $p.Name } | Select-Object -First 1
-            if ($g) { $g.files = @($g.files) + @($p.Value) } else { $custom += @{ name = $p.Name; integration = 'extend'; files = @($p.Value) } }
-        }
+    # y los datos de los mods de Hollow Knight, que no están en su lista
+    $extra = @{}
+    $more = Read-SavesJson 'extra.json'
+    if ($more) { foreach ($p in $more.PSObject.Properties) { $extra[$p.Name] = @($p.Value) } }
+    $hk = (ConvertTo-GlobPath $env:USERPROFILE) + '/AppData/LocalLow/Team Cherry/Hollow Knight/*.json'
+    $extra['Hollow Knight'] = @(@($extra['Hollow Knight']) + $hk + "$hk.bak" | Where-Object { $_ } | Select-Object -Unique)
+    foreach ($name in $extra.Keys) {
+        $g = $custom | Where-Object { $_.name -eq $name } | Select-Object -First 1
+        if ($g) { $g.files = @($g.files) + $extra[$name] } else { $custom += @{ name = $name; integration = 'extend'; files = $extra[$name] } }
     }
     $roots = @($launchers | Where-Object { $off -notcontains $_.Id } | ForEach-Object { $_.Roots } | ForEach-Object { @{ store = $_.store; path = $_.path -replace '\\', '/' } })
     # Los juegos de las tiendas desactivadas también se encuentran por sus partidas en Documentos o AppData
@@ -314,7 +317,7 @@ function Write-SavesReady([string]$Key) {
             if ($failed) { throw "No se han podido copiar las partidas de ahora ($($failed[0]))." }
             $files = @(Get-LiveFiles $Key)
         }
-        Write-SavesJson 'ready.json' @{ Key = $Key; Open = $open; Files = $files }
+        Write-SavesJson 'ready.json' @{ Key = $Key; Open = $(if ($open) { [string]$open }); Files = $files }
     }
 }
 
