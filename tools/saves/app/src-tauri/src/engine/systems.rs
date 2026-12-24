@@ -175,6 +175,15 @@ fn memory_cards(dir: &Path, ext: &str) -> Vec<Save> {
         .collect()
 }
 
+/// The files that share their name (whatever comes behind the dot), as a game.
+fn by_name(dir: &Path) -> Vec<Save> {
+    let mut by: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
+    for f in all_files(dir) {
+        by.entry(f.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).or_default().push(f);
+    }
+    by.into_iter().map(|(id, files)| Save { name: id.clone(), id, files, ..Default::default() }).collect()
+}
+
 fn all_together(files: Vec<PathBuf>) -> Vec<Save> {
     vec![Save { id: "todas".into(), name: "Todas las partidas".into(), files: files.into_iter().filter(|f| f.exists()).collect(), ..Default::default() }]
 }
@@ -198,6 +207,8 @@ enum Kind {
     Ppsspp,
     Vita3k,
     RetroArch,
+    /// a folder of files by game, said in that .ini by that key
+    Chosen(&'static str, &'static str),
 }
 
 struct Type {
@@ -233,6 +244,10 @@ const TYPES: &[Type] = &[
     t("Lime3DS", "3DS", Kind::Citra, "data:lime3ds-emu", "io.github.lime3ds.Lime3DS", "lime3ds"),
     t("PPSSPP", "PSP", Kind::Ppsspp, "config:ppsspp", "org.ppsspp.PPSSPP", "ppsspp"),
     t("Vita3K", "PS Vita", Kind::Vita3k, "data:Vita3K/Vita3K", "", "vita3k"),
+    t("Vita3K", "PS Vita", Kind::Vita3k, "config:Vita3K", "", "vita3k"),
+    t("melonDS", "DS", Kind::Chosen("melonDS.ini", "SaveFilePath"), "config:melonDS", "net.kuribo64.melonDS", "melonds"),
+    t("ScummVM", "ScummVM", Kind::Chosen("scummvm.ini", "savepath"), "config:scummvm", "org.scummvm.ScummVM", "scummvm"),
+    t("PrimeHack", "GameCube y Wii", Kind::Dolphin, "data:dolphin-emu", "io.github.shiiion.primehack", "primehack"),
     t("RetroArch", "Varias consolas", Kind::RetroArch, "config:retroarch", "org.libretro.RetroArch", "retroarch"),
 ];
 
@@ -344,17 +359,23 @@ impl Place {
                 (sfo_saves(&dir), vec![dir])
             }
             Kind::Vita3k => {
-                let users: Vec<PathBuf> = dirs(&d.join("ux0/user")).into_iter().map(|u| u.join("savedata")).collect();
+                let config = text(&self.config.join("config.yml"));
+                let moved = config.lines().find_map(|l| l.strip_prefix("pref-path:")).map(|v| v.trim().trim_matches(['"', '\'']).to_string());
+                let users: Vec<PathBuf> = dirs(&self.folder(moved.filter(|v| !v.is_empty()), "").join("ux0/user")).into_iter().map(|u| u.join("savedata")).collect();
                 (users.iter().flat_map(|u| sfo_saves(u)).collect(), users)
             }
             Kind::RetroArch => {
                 let dir = self.retroarch_saves();
-                let mut by: BTreeMap<String, Vec<PathBuf>> = BTreeMap::new();
-                for f in all_files(&dir) {
-                    by.entry(f.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).or_default().push(f);
-                }
-                (by.into_iter().map(|(id, files)| Save { name: id.clone(), id, files, ..Default::default() }).collect(), vec![dir])
+                (by_name(&dir), vec![dir])
             }
+            // only with a folder of their own: by default they are among the games
+            Kind::Chosen(file, key) => match ini(&text(&self.config.join(file)), "", key) {
+                Some(dir) => {
+                    let dir = self.folder(Some(dir), "");
+                    (by_name(&dir), vec![dir])
+                }
+                None => (vec![], vec![]),
+            },
         }
     }
 
@@ -493,6 +514,12 @@ impl Systems {
                     let data = if d.join("user").is_dir() { d.join("user") } else { d };
                     out.push(Place { config: data.join("config"), data, home: self.home.clone() });
                 }
+            }
+        }
+        for p in &mut out {
+            // (EmuDeck leaves some with only their settings, which say where the rest is)
+            if !p.data.is_dir() {
+                p.data = p.config.clone();
             }
         }
         out.retain(|p| p.data.is_dir());

@@ -208,8 +208,14 @@ fn a_steam_deck() {
     put(at(".var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg"), format!("savefile_directory = \"{}\"\n", emu.join("saves/retroarch/saves").display()));
     put(emu.join("saves/retroarch/saves/snes9x/Chrono Trigger.srm"), "x");
     put(at(".var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA/ULES00123DATA/PARAM.SFO"), sfo_file(&[("TITLE", "Patapon")]));
-    put(at(".local/share/Cemu/mlc01/usr/save/00050000/101c9400/user/80000001/s"), "x");
-    put(at(".local/share/Cemu/mlc01/usr/save/00050000/101c9400/meta/meta.xml"), "<menu><longname_en type=\"string\">Breath of\nthe Wild</longname_en></menu>");
+    // only the settings, and the rest where they say
+    put(at(".config/Cemu/settings.xml"), format!("<content><mlc_path>{}</mlc_path></content>", emu.join("roms/wiiu/mlc01").display()));
+    put(emu.join("roms/wiiu/mlc01/usr/save/00050000/101c9400/user/80000001/s"), "x");
+    put(emu.join("roms/wiiu/mlc01/usr/save/00050000/101c9400/meta/meta.xml"), "<menu><longname_en type=\"string\">Breath of\nthe Wild</longname_en></menu>");
+    put(at(".config/Vita3K/config.yml"), format!("---\npref-path: {}/\n", emu.join("storage/Vita3K").display()));
+    put(emu.join("storage/Vita3K/ux0/user/00/savedata/PCSB00245/sce_sys/param.sfo"), sfo_file(&[("TITLE", "Persona 4 Golden")]));
+    put(at(".var/app/net.kuribo64.melonDS/config/melonDS/melonDS.ini"), format!("SaveFilePath={}\n", emu.join("saves/melonds/saves").display()));
+    put(emu.join("saves/melonds/saves/Pokemon.sav"), "x");
 
     let e = Engine::new(dir.join("data"), home.clone());
     let found = e.systems.find(&e.store, &[]);
@@ -226,6 +232,8 @@ fn a_steam_deck() {
         ("Dolphin - 52534245", "Wii RSBE"),
         ("Cemu - 101c9400", "Breath of the Wild"),
         ("PPSSPP - ULES00123", "Patapon"),
+        ("Vita3K - PCSB00245", "Persona 4 Golden"),
+        ("melonDS - Pokemon", "Pokemon"),
         ("RetroArch - Chrono Trigger", "Chrono Trigger"),
     ];
     assert_eq!(games, want.map(|(a, b)| (a.to_string(), b.to_string())));
