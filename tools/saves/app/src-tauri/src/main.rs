@@ -5,6 +5,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     match std::env::args().nth(1).as_deref() {
         Some("--service") => return partidas_lib::service(),
+        Some("--install") => return partidas_lib::install(),
         Some("--uninstall") => return partidas_lib::uninstall(),
         _ => {}
     }

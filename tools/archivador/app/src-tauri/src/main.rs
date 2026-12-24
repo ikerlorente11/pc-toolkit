@@ -6,6 +6,7 @@ fn main() {
     #[cfg(target_os = "linux")]
     match std::env::args().nth(1).as_deref() {
         Some("--service") => return el_archivador_lib::service(),
+        Some("--install") => return el_archivador_lib::install(),
         Some("--uninstall") => return el_archivador_lib::uninstall(),
         _ => {}
     }

@@ -223,6 +223,7 @@ fn a_steam_deck() {
     assert_eq!((found.stores[0].roots.len(), found.stores[0].titles.clone()), (2, vec![("Hollow Knight".to_string(), 367520)]));
     assert_eq!(found.store_of("Hollow Knight", &["/home/deck/.config/x"]), "steam");
     assert_eq!(found.store_of("X", &["/home/deck/Games/Heroic/Prefixes/X/a"]), "heroic");
+    assert_eq!(found.store_of("X", &["/home/deck/.config/x/76561198000000000/a"]), "steam");
     let games: Vec<(String, String)> = found.emulators.iter().flat_map(|e| &e.games).map(|g| (g.key.clone(), g.name.clone())).collect();
     let want = [
         ("PCSX2 - Mcd001", "Tarjeta de memoria Mcd001"),

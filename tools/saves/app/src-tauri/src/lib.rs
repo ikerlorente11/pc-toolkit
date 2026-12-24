@@ -263,6 +263,13 @@ pub fn service() {
     });
 }
 
+/// In the menu and working from the start of the system, without opening the window (`--install`).
+#[cfg(target_os = "linux")]
+pub fn install() {
+    linux::integrate();
+    linux::set_service(true);
+}
+
 /// Out of the menu and the start of the system (`--uninstall`). The copies stay.
 #[cfg(target_os = "linux")]
 pub fn uninstall() {

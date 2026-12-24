@@ -52,7 +52,9 @@ impl Found {
         if has("/heroic/") || has("/Games/Heroic/") {
             return "heroic".into();
         }
-        if has("/steamapps/") || has("/Steam/userdata/") {
+        // (a folder named as a Steam account)
+        let account = |f: &&str| f.split(['/', '\\']).any(|p| p.len() == 17 && p.starts_with("7656119") && p.bytes().all(|b| b.is_ascii_digit()));
+        if has("/steamapps/") || has("/Steam/userdata/") || files.iter().any(account) {
             return "steam".into();
         }
         let n = normal(title);

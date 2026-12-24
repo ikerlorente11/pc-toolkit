@@ -236,6 +236,13 @@ pub fn service() {
     core.transfers.save_history(true);
 }
 
+/// In the menu and working from the start of the system, without opening the window (`--install`).
+#[cfg(target_os = "linux")]
+pub fn install() {
+    linux::integrate();
+    linux::set_service(true);
+}
+
 /// Out of the menu, the start of the system and Dolphin (`--uninstall`).
 #[cfg(target_os = "linux")]
 pub fn uninstall() {
