@@ -42,6 +42,9 @@ struct Met {
     /// the other's version this device already has, and the one it was here then
     theirs: String,
     mine: String,
+    /// both were looked at and have the same (and not that one was added to the other)
+    #[serde(deserialize_with = "nil")]
+    equal: bool,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
@@ -161,8 +164,8 @@ pub fn follow(h: &dyn Host, key: &str) -> Res<()> {
     let known = record(&own, key);
     let there = record(&other.path, key);
     // (the other one has already seen that they are the same)
-    if there.same.get(&theirs).is_some_and(|(d, id)| *d == others::id(&own) && *id == mine) {
-        return meet(s, &own, key, &other.id, &theirs, &theirs);
+    if there.devices.get(&others::id(&own)).is_some_and(|m| m.equal && m.theirs == mine && m.mine == theirs) {
+        return meet(s, &own, key, &other.id, &theirs, &theirs, true);
     }
     let (mine_of, theirs_of) = (known.devices.get(&other.id), there.devices.get(&others::id(&own)));
     if others::same(&items, &places, mine_of.is_none() && theirs_of.is_none())? {
@@ -171,10 +174,12 @@ pub fn follow(h: &dyn Host, key: &str) -> Res<()> {
             std::thread::sleep(Duration::from_millis(1100));
             h.copy(key)?;
         }
-        return meet(s, &own, key, &other.id, &theirs, &theirs);
+        return meet(s, &own, key, &other.id, &theirs, &theirs, true);
     }
+    // (it only has more files: they are added, there is nothing to choose)
+    let more = others::same(&items, &places, true)?;
     let still = |then: &str| others::equal(&own, key, then, &mine);
-    let only_theirs = mine_of.is_some_and(|m| still(&m.mine)) || theirs_of.is_some_and(|m| still(&m.theirs));
+    let only_theirs = more || mine_of.is_some_and(|m| still(&m.mine)) || theirs_of.is_some_and(|m| still(&m.theirs));
     if !only_theirs {
         s.log(&format!("{key}: se ha jugado aquí y en {} por separado; falta elegir", other.id));
         return set_apart(s, key, Some(apart("both")));
@@ -206,7 +211,7 @@ pub fn keep(s: &Store, key: &str) -> Res<()> {
     let own = PathBuf::from(s.config()?.folder);
     if let (Some(a), Some(mine)) = (aparts(s).remove(key), at(&own, key)) {
         let mut r = record(&own, key);
-        r.devices.insert(a.device, Met { theirs: a.version, mine });
+        r.devices.insert(a.device, Met { theirs: a.version, mine, equal: false });
         save_record(&own, key, &r)?;
     }
     set_apart(s, key, None)
@@ -219,15 +224,15 @@ fn put(h: &dyn Host, own: &Path, key: &str, device: &str, version: &str, last: &
     std::thread::sleep(Duration::from_millis(1100));
     h.copy(key)?;
     h.store().log(&format!("{key}: al día con {device} (versión {version})"));
-    meet(h.store(), own, key, device, version, last)
+    meet(h.store(), own, key, device, version, last, false)
 }
 
 /// What there is here is that version of the other device. `last`: the one it is at.
-fn meet(s: &Store, own: &Path, key: &str, device: &str, version: &str, last: &str) -> Res<()> {
+fn meet(s: &Store, own: &Path, key: &str, device: &str, version: &str, last: &str, equal: bool) -> Res<()> {
     let Some(t) = timeline(own, key) else { return Ok(()) };
     let Some(mine) = t.at.clone() else { return Ok(()) };
     let mut r = record(own, key);
-    r.devices.insert(device.into(), Met { theirs: last.into(), mine: mine.clone() });
+    r.devices.insert(device.into(), Met { theirs: last.into(), mine: mine.clone(), equal });
     r.same.retain(|id, _| t.versions.contains_key(id));
     // (the copy the other one made of this one's is this one's)
     let back = others::stores(own).into_iter().find(|o| o.id == device).is_some_and(|o| record(&o.path, key).same.contains_key(version));

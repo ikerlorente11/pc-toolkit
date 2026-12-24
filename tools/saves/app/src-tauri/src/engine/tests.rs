@@ -283,6 +283,15 @@ fn two_devices_go_on() {
     a.ask(json!({ "Action": "restore", "Key": "juego", "Version": first }));
     turn();
     assert_eq!((a.now().as_str(), b.now().as_str()), ("inicio", "inicio"));
+    // both change, but one only has a file more: nothing to choose
+    put(a.dir.join("juego/Slot/b.sav"), "otra ranura");
+    a.copy();
+    put(b.dir.join("juego/Slot/c.sav"), "tercera");
+    b.copy();
+    turn();
+    assert!(!apart(&a) && !apart(&b));
+    assert_eq!(fs::read_to_string(b.dir.join("juego/Slot/b.sav")).unwrap(), "otra ranura");
+    assert_eq!(fs::read_to_string(a.dir.join("juego/Slot/c.sav")).unwrap(), "tercera");
     // in both at once: nothing is touched until it is chosen
     a.save("a3");
     a.copy();
