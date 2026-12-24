@@ -32,7 +32,8 @@
             <button v-for="g in s.games" :key="g.Key" class="card" :class="{ off: store.ignored.includes(g.Key) }" @click="emit('open', g.Key)">
               <Cover :game="g" />
               <strong :title="g.Name">{{ g.Name }}</strong>
-              <small>{{ store.ignored.includes(g.Key) ? 'No se guarda' : g.Last ? when(g.Last) : 'Sin copias' }}</small>
+              <small v-if="store.apart[g.Key]" class="pick">Elige con cuál seguir</small>
+              <small v-else>{{ store.ignored.includes(g.Key) ? 'No se guarda' : g.Last ? when(g.Last) : 'Sin copias' }}</small>
               <small class="meta">{{ plural(g.Count, 'copia', 'copias') }}<template v-if="g.Branches > 1"> · {{ g.Branches }} ramas</template></small>
               <div v-if="g.Tags.length" class="chips"><span v-for="t in g.Tags.slice(0, 2)" :key="t" class="tag" :style="tagStyle(t)">{{ t }}</span></div>
             </button>
@@ -100,6 +101,7 @@ section h2 span { font-size: 13px; font-weight: 500; color: var(--faint); }
 .card:hover .cover { transform: translateY(-3px); }
 .card strong { margin-top: 9px; font-size: 13.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
 .card small { color: var(--muted); font-size: 12px; margin-top: 2px; }
+.card .pick { color: var(--accent-text); font-weight: 600; }
 .card .meta { color: var(--faint); margin-top: 0; }
 .card.off .cover { opacity: .45; }
 .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }

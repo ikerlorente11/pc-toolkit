@@ -4,13 +4,14 @@
 //! Ludusavi (https://github.com/mtkennerly/ludusavi, MIT) knows where each PC game saves (its list updates itself) and
 //! keeps the versions: whole copies and, between them, only what changes.
 //!
-//! - others.rs: other devices with their copies in the same folder.
+//! - others.rs: other devices with their copies in the same folder. follow.rs: one history among all of them.
 //! - store.rs: the data folder. timeline.rs: branches, names and tags. systems.rs: stores and emulators of this system.
 //! - watch.rs: copies each game when its saves change.
 
 #![cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
 
-mod others;
+pub mod follow;
+pub mod others;
 pub mod store;
 mod systems;
 mod timeline;
@@ -163,7 +164,8 @@ impl Engine {
                 }
                 Ok(())
             }),
-            "bring" => self.bring(&key, Path::new(&text("Store")), &text("Version"), text("Device").trim()),
+            "take" => self.locked("Trayendo la partida del otro equipo...", || follow::take(self, &key, Path::new(&text("Store")), &text("Version"))),
+            "keep" => self.locked("Guardando el cambio...", || follow::keep(&self.store, &key)),
             "delete" => self.delete(&key, &text("Version")),
             "ignore" => self.list("Ignored", &key, on),
             "rename" => self.rename(&key, text("Name").trim()),
@@ -375,6 +377,12 @@ impl Engine {
         }
         if on("custom") {
             custom.extend(c.custom.iter().map(|x| json!({ "name": x.name, "files": [literal(&x.path)] })));
+        }
+        for (key, files) in follow::extra(&self.store) {
+            match custom.iter_mut().find(|g| g["name"] == key.as_str()) {
+                Some(g) => g["files"].as_array_mut().unwrap().extend(files.into_iter().map(Value::from)),
+                None => custom.push(json!({ "name": key, "integration": "extend", "files": files })),
+            }
         }
         let roots: Vec<Value> = found.stores.iter().filter(|s| on(&s.system.id)).flat_map(|s| s.roots.iter().map(|(store, path)| json!({ "store": store, "path": path }))).collect();
         // Games of the stores turned off are also found by their saves in Documents and the like
@@ -652,6 +660,13 @@ impl Engine {
         Ok(answer)
     }
 
+    fn copy_all(&self, key: &str) -> Res<()> {
+        match failed(&self.copy(&[key.into()], None)?).first() {
+            Some(f) => Err(format!("No se han podido copiar las partidas de ahora ({f}).")),
+            None => Ok(()),
+        }
+    }
+
     fn update(&self, keys: &[String], c: &Config, found: &Found, answer: &Answer, hold: Option<&str>) -> Res<Vec<Game>> {
         let sums = self.histories(keys, hold)?;
         let mut s = self.store.state();
@@ -734,43 +749,16 @@ impl Engine {
 
     // ---- other devices, and deleting ----
 
-    /// What the other devices that share the folder have of a game.
-    pub fn elsewhere(&self, key: &str) -> Value {
-        self.store.config().map(|c| others::list(Path::new(&c.folder), key)).unwrap_or(json!([]))
-    }
-
-    /// The saves of a version of another device, here. What there is now is copied before, and the result after.
-    /// What only this device has stays.
-    fn bring(&self, key: &str, from: &Path, version: &str, device: &str) -> Res<()> {
-        self.locked("Trayendo la partida del otro equipo...", || {
-            let state = self.store.state();
-            if let Some(open) = state.games.iter().find(|g| g.key == key).and_then(|g| self.systems.open(g, &state.systems)) {
-                return Err(format!("{open} está abierto. Ciérralo y vuelve a intentarlo."));
+    /// Goes on with what was played in other devices.
+    pub fn follow(&self) -> Res<()> {
+        let c = self.store.config()?;
+        for g in self.store.state().games {
+            if g.dirs.is_empty() || c.ignored.contains(&g.key) || c.off.contains(&g.system) || !follow::pending(&self.store, &g.key) {
+                continue;
             }
-            let items = others::files(Path::new(&self.store.config()?.folder), from, key, version)?;
-            let keys = [key.to_string()];
-            if let Some(f) = failed(&self.copy(&keys, None)?).first() {
-                return Err(format!("No se ha cambiado nada: no se han podido copiar antes las partidas de ahora ({f})."));
-            }
-            let live = self.live(key)?;
-            let places = others::place(&items, &live, self.systems.prefix(key, &live).as_deref());
-            if places.is_empty() {
-                return Err("Todavía no se sabe dónde guarda este juego en este equipo. Ábrelo una vez, crea una partida y vuelve a intentarlo.".into());
-            }
-            others::write(&items, &places)?;
-            // Ludusavi names its copies by the second: in the same one, this would overwrite the one just made
-            std::thread::sleep(Duration::from_millis(1100));
-            self.copy(&keys, None)?;
-            self.store.log(&format!("{key}: traída de {device} la versión {version} ({} archivos)", places.len()));
-            Ok(())
-        })?;
-        self.edit(key, |t| {
-            let at = t.at.clone().unwrap_or_default();
-            if t.versions.get(&at).is_some_and(|m| m.name.is_empty()) {
-                t.describe(&at, &json!({ "Name": format!("Traída de {device}") }))?;
-            }
-            Ok(())
-        })
+            self.locked("Poniéndose al día con el otro equipo...", || follow::follow(self, &g.key))?;
+        }
+        Ok(())
     }
 
     /// Deletes a copy for good. Not the one the game is at: the next look would make it again.
@@ -827,8 +815,28 @@ impl Engine {
     }
 }
 
+impl follow::Host for Engine {
+    fn store(&self) -> &Store {
+        &self.store
+    }
+    fn ready(&self, key: &str) -> Res<follow::Ready> {
+        let state = self.store.state();
+        let open = state.games.iter().find(|g| g.key == key).and_then(|g| self.systems.open(g, &state.systems));
+        if open.is_some() {
+            return Ok(follow::Ready { open, live: vec![], prefix: None });
+        }
+        self.copy_all(key)?;
+        let live = self.live(key)?;
+        let prefix = self.systems.prefix(key, &live);
+        Ok(follow::Ready { open, live, prefix })
+    }
+    fn copy(&self, key: &str) -> Res<()> {
+        self.copy_all(key)
+    }
+}
+
 /// What this device is called, as a folder's name.
-fn device_name() -> String {
+pub fn device_name() -> String {
     #[cfg(target_os = "linux")]
     let name = fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default();
     #[cfg(not(target_os = "linux"))]

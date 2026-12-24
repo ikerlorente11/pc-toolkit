@@ -79,6 +79,11 @@ fn hidden(program: &str) -> Command {
     c
 }
 
+/// The data folder, as the engine in Rust reads it.
+fn files() -> engine::store::Store {
+    engine::store::Store { data: data(), home: PathBuf::from(std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default()) }
+}
+
 #[tauri::command(async)]
 fn library() -> Value {
     let d = data();
@@ -89,6 +94,7 @@ fn library() -> Value {
         "lastScan": state["LastScan"],
         "ignored": config["Ignored"],
         "off": config["Off"],
+        "apart": engine::follow::aparts(&files()).into_iter().filter(|(_, a)| a.kind == "both").collect::<std::collections::BTreeMap<_, _>>(),
         "error": fs::read_to_string(data().join("error.txt")).ok().map(|t| t.trim_start_matches('\u{feff}').trim().to_string()).filter(|t| !t.is_empty()),
     })
 }
@@ -156,7 +162,9 @@ pub fn id_of(file: &str) -> Result<&str, String> {
 #[tauri::command(async)]
 fn history(file: String) -> Result<Value, String> {
     let id = id_of(&file)?;
-    Ok(read_json(&data().join("history").join(format!("{id}.json"))).unwrap_or(json!({ "Versions": [], "Branches": [] })))
+    let h = read_json(&data().join("history").join(format!("{id}.json"))).unwrap_or(json!({ "Versions": [], "Branches": [] }));
+    let key = h["Key"].as_str().unwrap_or_default().to_string();
+    Ok(if key.is_empty() { h } else { engine::follow::whole(&files(), &key, h) })
 }
 
 /// Asks the engine for a change and waits for it. The error is the engine's own text.
@@ -164,18 +172,6 @@ fn history(file: String) -> Result<Value, String> {
 #[tauri::command(async)]
 fn request(request: Value) -> Result<(), String> {
     ENGINE.wait().request(&request)
-}
-
-/// What other devices with their copies in the same folder have of a game.
-#[cfg(target_os = "linux")]
-#[tauri::command(async)]
-fn elsewhere(key: String) -> Value {
-    ENGINE.get().map(|e| e.elsewhere(&key)).unwrap_or(json!([]))
-}
-#[cfg(not(target_os = "linux"))]
-#[tauri::command(async)]
-fn elsewhere() -> Value {
-    json!([]) // (not in the engine in PowerShell yet)
 }
 
 /// One change at a time. The settings apart: they do not have to wait for a scan to finish.
@@ -193,6 +189,16 @@ fn request(request: Value) -> Result<(), String> {
         _ => &ACTIONS,
     };
     let _one = which.lock().unwrap_or_else(|e| e.into_inner());
+    let text = |name: &str| request[name].as_str().unwrap_or_default().to_string();
+    match text("Action").as_str() {
+        "take" => return engine::follow::take(&Scripts(files()), &text("Key"), Path::new(&text("Store")), &text("Version")),
+        "keep" => return engine::follow::keep(&files(), &text("Key")),
+        _ => run_action(&request),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_action(request: &Value) -> Result<(), String> {
     let stamp = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0);
     let name = format!("request-app-{stamp}.json");
     fs::write(data().join(&name), request.to_string()).map_err(|e| e.to_string())?;
@@ -203,6 +209,53 @@ fn request(request: Value) -> Result<(), String> {
     }
     let text = fs::read_to_string(data().join("error.txt")).unwrap_or_default();
     Err(if text.trim().is_empty() { "No se ha podido hacer el cambio.".into() } else { text.trim_start_matches('\u{feff}').trim().to_string() })
+}
+
+/// The engine in PowerShell, for engine/follow.rs.
+#[cfg(not(target_os = "linux"))]
+struct Scripts(engine::store::Store);
+#[cfg(not(target_os = "linux"))]
+impl engine::follow::Host for Scripts {
+    fn store(&self) -> &engine::store::Store {
+        &self.0
+    }
+    fn ready(&self, key: &str) -> Result<engine::follow::Ready, String> {
+        run_action(&json!({ "Action": "ready", "Key": key }))?;
+        let r = read_json(&data().join("ready.json")).filter(|r| r["Key"] == key).ok_or("El motor no ha respondido.")?;
+        let live = match &r["Files"] {
+            Value::Array(a) => a.iter().filter_map(|f| f.as_str().map(String::from)).collect(),
+            Value::String(f) => vec![f.clone()],
+            _ => vec![],
+        };
+        Ok(engine::follow::Ready { open: r["Open"].as_str().map(String::from), live, prefix: None })
+    }
+    fn copy(&self, key: &str) -> Result<(), String> {
+        run_action(&json!({ "Action": "ready", "Key": key }))
+    }
+}
+
+/// Goes on with what was played in other devices with the same folder (on Linux, the watcher does it).
+#[cfg(not(target_os = "linux"))]
+fn follow_others() {
+    let s = files();
+    loop {
+        std::thread::sleep(Duration::from_secs(60));
+        let Ok(c) = s.config() else { continue };
+        let state = s.state();
+        if state.last_scan.is_none() || !Path::new(&c.folder).is_dir() {
+            continue;
+        }
+        let _ = engine::others::claim(Path::new(&c.folder), &engine::device_name());
+        for g in state.games {
+            if g.dirs.is_empty() || c.ignored.contains(&g.key) || c.off.contains(&g.system) || !engine::follow::pending(&s, &g.key) {
+                continue;
+            }
+            let _one = ACTIONS.lock().unwrap_or_else(|e| e.into_inner());
+            if let Err(e) = engine::follow::follow(&Scripts(files()), &g.key) {
+                s.error(&e);
+            }
+        }
+    }
 }
 
 #[tauri::command(async)]
@@ -330,7 +383,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
 /// Tells the page when the engine has changed something.
 fn watch(app: AppHandle) {
     let stamp = || -> Vec<Option<SystemTime>> {
-        ["state.json", "busy.json", "config.json", "error.txt"].iter().map(|f| fs::metadata(data().join(f)).and_then(|m| m.modified()).ok()).collect()
+        ["state.json", "busy.json", "config.json", "error.txt", "apart.json"].iter().map(|f| fs::metadata(data().join(f)).and_then(|m| m.modified()).ok()).collect()
     };
     let mut last = stamp();
     loop {
@@ -391,6 +444,8 @@ pub fn run() {
                 show(app.handle());
             }
             std::thread::spawn(keep_watcher);
+            #[cfg(not(target_os = "linux"))]
+            std::thread::spawn(follow_others);
             let handle = app.handle().clone();
             std::thread::spawn(move || watch(handle));
             Ok(())
@@ -410,7 +465,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
-            library, busy, history, elsewhere, settings, set_autostart, request, open_dir, open_log,
+            library, busy, history, settings, set_autostart, request, open_dir, open_log,
             covers::cover, covers::set_cover, covers::known_titles, updater::update_check, updater::update_install
         ])
         .build(tauri::generate_context!())

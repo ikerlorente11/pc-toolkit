@@ -20,7 +20,6 @@
           <button @click="act({ Action: 'ignore', Key: game.Key, On: !ignored })">{{ ignored ? 'Volver a guardar este juego' : 'Dejar de guardar este juego' }}</button>
           <button v-if="game.Dirs[0]" @click="open(game.Dirs[0])">Abrir la carpeta de las partidas</button>
           <button v-if="game.Path" @click="open(game.Path)">Abrir la carpeta de las copias</button>
-          <button v-if="devices.length" @click="ask('bring')">Traer de otro equipo…</button>
           <button @click="changeCover">Elegir otra carátula…</button>
           <button @click="resetCover">Volver a la carátula automática</button>
         </div>
@@ -28,6 +27,12 @@
     </header>
 
     <p v-if="ignored" class="note">Este juego no se está guardando. Sus copias siguen aquí. <button class="link" @click="act({ Action: 'ignore', Key: game.Key, On: false })">Volver a guardarlo</button></p>
+
+    <p v-if="apart" class="note apart">
+      <span>Se ha jugado aquí y en {{ apart.Device }} por separado. ¿Con cuál sigues? La otra se queda en el historial.</span>
+      <button class="btn" :disabled="working" @click="done(act({ Action: 'keep', Key: game.Key }, 'Sigues con la de este equipo'))">La de este equipo ({{ mineWhen }})</button>
+      <button class="btn" :disabled="working" @click="done(act({ Action: 'take', Key: game.Key, Store: apart.Path, Version: apart.Version }, 'Listo. Ya puedes abrir el juego'))">La de {{ apart.Device }} ({{ when(apart.When).toLowerCase() }})</button>
+    </p>
 
     <div class="cols">
       <section class="time" aria-label="Línea de tiempo">
@@ -49,7 +54,7 @@
                   :disabled="!r.version" @click="r.version && (sel = r.version.Id)" @dblclick="r.version && goTo(r.version)">
             <span class="main">
               <strong v-if="r.version">{{ r.version.Name || when(r.version.When) }}</strong><strong v-else>Rama «{{ r.branch.Name }}»</strong>
-              <small v-if="r.version"><template v-if="r.version.Name">{{ when(r.version.When) }} · </template>{{ size(r.version.Bytes) }}</small>
+              <small v-if="r.version"><template v-if="r.version.Name">{{ when(r.version.When) }} · </template>{{ size(r.version.Bytes) }}<template v-if="r.version.Device"> · {{ r.version.Device }}</template></small>
               <small v-else>Lo próximo que juegues se guardará aquí</small>
             </span>
             <span v-for="t in r.version?.Tags" :key="t" class="tag" :style="tagStyle(t)">{{ t }}</span>
@@ -62,24 +67,31 @@
 
       <aside v-if="picked" :key="picked.Id" aria-label="Punto elegido">
         <h2>{{ when(picked.When) }}</h2>
-        <p class="sub">Rama «{{ branchOf(picked).Name }}» · {{ size(picked.Bytes) }}</p>
+        <p class="sub">Rama «{{ branchOf(picked).Name }}» · {{ size(picked.Bytes) }}<template v-if="picked.Device"> · Jugada en {{ picked.Device }}</template></p>
         <div class="go">
           <p v-if="here" class="hereline"><Icon name="check" :size="16" />El juego está en este punto</p>
           <button v-else class="btn primary" :disabled="working" @click="goTo(picked)"><Icon name="undo" :size="16" />Volver a este punto</button>
-          <button class="btn" :disabled="working" @click="ask('fork')"><Icon name="branch" :size="16" />Crear rama desde aquí</button>
+          <button v-if="!picked.Store" class="btn" :disabled="working" @click="ask('fork')"><Icon name="branch" :size="16" />Crear rama desde aquí</button>
         </div>
+        <template v-if="picked.Store">
+          <p v-if="picked.Name"><b>{{ picked.Name }}</b></p>
+          <p v-if="picked.Note">{{ picked.Note }}</p>
+          <p class="hint">Está guardada en {{ picked.Device }}. El nombre, las etiquetas y la nota se cambian allí.</p>
+        </template>
+        <template v-else>
         <label class="field"><span>Nombre</span><input v-model="edit.Name" class="input" maxlength="80" placeholder="Antes del jefe final" @change="save({ Name: edit.Name })" @keydown.enter="($event.target as HTMLElement).blur()" /></label>
         <div class="field"><span>Etiquetas</span><TagEditor :model-value="edit.Tags" @update:model-value="(t) => { edit.Tags = t; save({ Tags: t }) }" /></div>
         <label class="field"><span>Nota</span><textarea v-model="edit.Note" class="input" rows="3" maxlength="1000" @change="save({ Note: edit.Note })" /></label>
         <label class="prot"><input v-model="edit.Protected" type="checkbox" @change="save({ Protected: edit.Protected })" /><span>No borrar nunca<small>Los puntos con nombre, etiqueta o nota y el final de cada rama tampoco se borran.</small></span></label>
         <button v-if="linux && !atIt" class="btn del" :disabled="working" @click="ask('delete')">Borrar esta copia</button>
+        </template>
       </aside>
     </div>
 
     <Modal v-if="dialog === 'back' && target" title="Volver a este punto" ok="Volver a este punto" @close="dialog = ''" @ok="restore(false)">
       <p>{{ game.Name }} quedará como en este punto: <b><template v-if="target.Name">{{ target.Name }}, </template>{{ when(target.When).toLowerCase() }}</b>. Lo que tienes ahora se guarda antes. Cierra el juego primero.</p>
-      <label v-if="!targetHead" class="field"><span>Después de este punto hay más copias. Lo que juegues irá a una rama nueva:</span><input v-model="name" class="input" maxlength="40" /></label>
-      <p v-else-if="branchOf(target).Id !== h.Active">Seguirás en la rama «{{ branchOf(target).Name }}».</p>
+      <label v-if="!targetHead && !target.Store" class="field"><span>Después de este punto hay más copias. Lo que juegues irá a una rama nueva:</span><input v-model="name" class="input" maxlength="40" /></label>
+      <p v-else-if="!target.Store && branchOf(target).Id !== h.Active">Seguirás en la rama «{{ branchOf(target).Name }}».</p>
       <p v-if="game.System === 'steam'" class="hint">Si Steam pregunta por la nube al abrirlo, elige los archivos de este {{ linux ? 'equipo' : 'PC' }}.</p>
       <p v-if="game.Synced" class="hint">Esta carpeta está sincronizada con otro equipo: allí también quedará como en este punto. Cierra el juego en los dos.</p>
     </Modal>
@@ -90,10 +102,6 @@
     </Modal>
     <Modal v-if="dialog === 'delete' && picked" title="Borrar esta copia" ok="Borrar" @close="dialog = ''" @ok="done(act({ Action: 'delete', Key: game.Key, Version: picked.Id }, 'Copia borrada'))">
       <p>Se borra para siempre la copia de <b>{{ when(picked.When).toLowerCase() }}</b>. Las partidas que tiene ahora el juego no cambian.</p>
-    </Modal>
-    <Modal v-if="dialog === 'bring'" title="Traer de otro equipo" ok="Traer" @close="dialog = ''" @ok="bring">
-      <p>{{ game.Name }} quedará aquí con las partidas de ese punto. Lo que tienes ahora se guarda antes. Cierra el juego primero.</p>
-      <label class="field"><span>Punto</span><select v-model="from" class="input"><optgroup v-for="d in devices" :key="d.Path" :label="d.Device"><option v-for="v in d.Versions" :key="v.Id" :value="`${d.Path}|${v.Id}`">{{ when(v.When) }}{{ v.Name ? ` · ${v.Name}` : '' }}{{ v.Tags.length ? ` · ${v.Tags.join(', ')}` : '' }}</option></optgroup></select></label>
     </Modal>
     <Modal v-if="dialog === 'point'" title="Guardar punto" ok="Guardar" @close="dialog = ''" @ok="point">
       <label class="field"><span>Nombre</span><input v-model="name" class="input" maxlength="80" placeholder="Antes del jefe final" /></label>
@@ -131,9 +139,7 @@ const sel = ref<string | null>(null)
 const marked = ref(false)
 const menu = ref(false)
 const pending = ref(false)
-const dialog = ref<'' | 'back' | 'fork' | 'point' | 'branch' | 'rename' | 'delete' | 'bring'>('')
-const devices = ref<api.Device[]>([])
-const from = ref('')
+const dialog = ref<'' | 'back' | 'fork' | 'point' | 'branch' | 'rename' | 'delete'>('')
 const name = ref('')
 const tags = ref<string[]>([])
 const titles = ref<string[]>([])
@@ -145,15 +151,17 @@ const ignored = computed(() => store.ignored.includes(props.game.Key))
 const g = computed(() => graph(h.value, marked.value ? (v) => !!(v.Name || v.Tags.length || v.Note) : undefined))
 const left = computed(() => x(g.value.lanes - 1) + LANE)
 const picked = computed(() => h.value.Versions.find((v) => v.Id === sel.value) ?? h.value.Versions.find((v) => v.Id === h.value.At) ?? h.value.Versions[0])
-const head = (branch: string) => h.value.Versions.find((v) => v.Branch === branch)
+const head = (branch: string) => h.value.Versions.find((v) => v.Branch === branch && !v.Store)
 /** in it, and with no branch waiting to be played */
 const here = computed(() => picked.value?.Id === h.value.At && !!head(h.value.Active))
 const atIt = computed(() => picked.value?.Id === h.value.At)
 const targetHead = computed(() => !!target.value && head(target.value.Branch)?.Id === target.value.Id)
+const apart = computed(() => store.apart[props.game.Key])
+const mineWhen = computed(() => { const v = h.value.Versions.find((v) => v.Id === h.value.At); return v ? when(v.When).toLowerCase() : 'ahora' })
 const branchOf = (v: Version) => h.value.Branches.find((b) => b.Id === v.Branch) ?? { Id: v.Branch, Name: v.Branch, From: null }
 const branches = computed(() => (h.value.Branches.length < 2 ? [] : h.value.Branches.map((b) => ({ ...b, head: head(b.Id), color: color(g.value.rows.find((r) => r.branch.Id === b.Id)?.lane ?? 0) }))))
 
-watch(() => [props.game.Key, store.rev], async () => { h.value = await api.history(props.game); devices.value = await api.elsewhere(props.game).catch(() => []) }, { immediate: true })
+watch(() => [props.game.Key, store.rev], async () => { h.value = await api.history(props.game) }, { immediate: true })
 // what is being written is not lost when something repaints: only when another point is chosen
 watch(() => picked.value?.Id, () => { const v = picked.value; if (v) Object.assign(edit, { Name: v.Name, Tags: [...v.Tags], Note: v.Note, Protected: v.Protected }) }, { immediate: true })
 
@@ -164,9 +172,8 @@ function save(change: Partial<Pick<Version, 'Name' | 'Tags' | 'Note' | 'Protecte
   void act({ Action: 'edit', Key: props.game.Key, Version: v.Id, ...change })
 }
 const nextBranch = () => `Rama ${h.value.Branches.length + 1}`
-function ask(d: 'fork' | 'point' | 'branch' | 'rename' | 'delete' | 'bring') {
+function ask(d: 'fork' | 'point' | 'branch' | 'rename' | 'delete') {
   menu.value = false
-  if (d === 'bring') from.value = `${devices.value[0].Path}|${devices.value[0].Versions[0]?.Id}`
   name.value = d === 'fork' ? nextBranch() : d === 'branch' ? h.value.Branches.find((b) => b.Id === h.value.Active)?.Name ?? '' : d === 'rename' ? props.game.Name : ''
   tags.value = []
   dialog.value = d
@@ -187,13 +194,12 @@ async function done(work: Promise<boolean>) {
 async function restore(fork: boolean) {
   const v = fork ? picked.value : target.value
   if (!v) return
+  if (v.Store) {
+    if (await done(act({ Action: 'take', Key: props.game.Key, Store: v.Store, Version: v.Version! }, 'Listo. Ya puedes abrir el juego'))) sel.value = null
+    return
+  }
   const ok = await done(act({ Action: 'restore', Key: props.game.Key, Version: v.Id, Branch: fork || !targetHead.value ? name.value : undefined, Fork: fork }, fork ? 'Rama creada. Ya puedes abrir el juego' : 'Listo. Ya puedes abrir el juego'))
   if (ok) sel.value = v.Id
-}
-async function bring() {
-  const [Store, Version] = from.value.split('|')
-  const d = devices.value.find((x) => x.Path === Store)
-  if (d && (await done(act({ Action: 'bring', Key: props.game.Key, Store, Version, Device: d.Device }, 'Listo. Ya puedes abrir el juego')))) sel.value = null
 }
 async function point() {
   if (await done(act({ Action: 'backup', Key: props.game.Key, Name: name.value.trim(), Tags: tags.value }, 'Punto guardado'))) sel.value = null
@@ -240,6 +246,8 @@ h1 { font-size: 19px; line-height: 1.25; margin: 0; display: flex; align-items: 
 .menu button { border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 7px; cursor: pointer; }
 .menu button:hover { background: var(--surface-2); }
 .note { margin: 0; padding: 9px 20px; background: var(--warn-soft); font-size: 13px; }
+.apart { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.apart span { flex: 1 1 300px; }
 .cols { flex: 1; display: grid; grid-template-columns: 1fr 316px; min-height: 0; }
 .time { overflow: auto; padding: 0 16px 24px 20px; }
 .bar { position: sticky; top: 0; z-index: 2; display: flex; align-items: center; gap: 18px; padding: 16px 0 10px; background: var(--bg); }

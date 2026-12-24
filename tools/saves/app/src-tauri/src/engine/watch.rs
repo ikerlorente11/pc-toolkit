@@ -113,6 +113,12 @@ pub fn run(engine: &Engine, leave: impl Fn() -> bool) {
                 retry = Some(Instant::now() + Duration::from_secs(300));
             }
         }
+        // what was played in another device (once this one has looked at its own)
+        if turn % 60 == 30 && last_scan.is_some() {
+            if let Err(e) = engine.follow() {
+                engine.store.error(&e);
+            }
+        }
         std::thread::sleep(Duration::from_secs(1));
     }
     drop(keep);

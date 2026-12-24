@@ -198,16 +198,22 @@ fn a_folder_shared_with_a_pc() {
     assert_eq!((w.hist().versions.len(), w.now().as_str()), (1, "aqui"));
     assert!(before == fs::read(dir.join("mapping.yaml")).unwrap() && !pc.join(".partidas").exists());
 
-    let there = w.e.elsewhere("juego");
-    assert_eq!((there.as_array().unwrap().len(), there[0]["Versions"][0]["Id"].as_str()), (1, Some("backup-1-diff.zip")));
+    let seen = || follow::whole(&w.e.store, "juego", serde_json::to_value(w.hist()).unwrap());
+    let all = seen();
+    assert_eq!((all["Versions"].as_array().unwrap().len(), all["Versions"][1]["Version"].as_str(), all["Versions"][1]["Device"].as_str()), (3, Some("backup-1-diff.zip"), Some("PC")));
     w.save("sin guardar");
-    w.ask(json!({ "Action": "bring", "Key": "juego", "Store": there[0]["Path"], "Version": "backup-1-diff.zip", "Device": "PC" }));
+    let store = pc.display().to_string();
+    w.ask(json!({ "Action": "take", "Key": "juego", "Store": store, "Version": "backup-1-diff.zip" }));
     assert_eq!(w.now(), "pc dos");
     assert_eq!(fs::read_to_string(w.dir.join("juego/Slot/mods/b.json")).unwrap(), "mod");
     assert!(!w.dir.join("juego/Slot/viejo.sav").exists());
     let h = w.hist();
-    assert_eq!((h.versions.len(), h.versions[0].mark.name.as_str(), h.at.as_ref()), (3, "Traída de PC", Some(&h.versions[0].copy.id)));
-    assert!(w.e.request(&json!({ "Action": "bring", "Key": "juego", "Store": w.dir.display().to_string(), "Version": "backup-1.zip", "Device": "PC" })).is_err());
+    assert_eq!((h.versions.len(), h.at.as_ref()), (3, Some(&h.versions[0].copy.id)));
+    // it is there once, as the PC's
+    let all = seen();
+    let one = all["Versions"].as_array().unwrap().iter().find(|v| v["Id"] == h.versions[0].copy.id.as_str()).unwrap();
+    assert_eq!((all["Versions"].as_array().unwrap().len(), one["Device"].as_str(), one["When"].as_str()), (4, Some("PC"), Some("2026-12-23T10:00:00Z")));
+    assert!(w.e.request(&json!({ "Action": "take", "Key": "juego", "Store": w.dir.display().to_string(), "Version": "backup-1.zip" })).is_err());
 
     assert!(h.versions[0].copy.id != h.versions[1].copy.id);
     // deleting: neither the one it is at nor the whole one the rest hang from; the one in between, yes
@@ -223,6 +229,82 @@ fn a_folder_shared_with_a_pc() {
     // and back to the first folder, where it finds what it left
     w.ask(json!({ "Action": "folder", "Folder": w.dir.join("copias").display().to_string() }));
     assert_eq!(w.hist().versions.len(), 1);
+}
+
+/// Two devices with the same folder: each one goes on with what was played in the other.
+#[test]
+fn two_devices_go_on() {
+    let (Some(a), Some(b)) = (world("uno"), world("otro")) else { return };
+    let root = a.dir.join("nube");
+    let homes = [(&a, root.clone(), "A"), (&b, root.join("Equipos/B"), "B")];
+    for (w, folder, name) in &homes {
+        put(folder.join(".partidas/equipo.txt"), name);
+        w.e.store.change_config(|c| c.folder = folder.display().to_string()).unwrap();
+        w.save("inicio");
+        w.ask(json!({ "Action": "custom", "On": true, "Path": w.dir.join("juego").display().to_string() }));
+        w.copy();
+    }
+    let count = |w: &World| w.hist().versions.len();
+    let turn = || {
+        for w in [&a, &b, &a, &b] {
+            w.e.follow().unwrap();
+        }
+    };
+    let apart = |w: &World| follow::aparts(&w.e.store).contains_key("juego");
+    // the same in both: nothing to do
+    turn();
+    assert!(!apart(&a) && !apart(&b) && count(&a) == 1 && count(&b) == 1);
+    // played in one, then in the other; with something of the device alone in between
+    a.save("a1");
+    put(a.dir.join("juego/Slot/pantalla.ini"), "4k");
+    a.copy();
+    turn();
+    assert_eq!((b.now().as_str(), a.now().as_str()), ("a1", "a1"));
+    assert!(!b.dir.join("juego/Slot/pantalla.ini").exists());
+    put(b.dir.join("juego/Slot/pantalla.ini"), "800p");
+    b.copy();
+    a.save("a2");
+    a.copy();
+    turn();
+    assert_eq!(b.now(), "a2");
+    b.save("b1");
+    b.copy();
+    turn();
+    assert_eq!((a.now().as_str(), fs::read_to_string(a.dir.join("juego/Slot/pantalla.ini")).unwrap().as_str()), ("b1", "4k"));
+    let (x, y) = (count(&a), count(&b));
+    turn();
+    assert_eq!((count(&a), count(&b)), (x, y));
+    // going back in one goes back in the other
+    let first = a.hist().versions.last().unwrap().copy.id.clone();
+    a.ask(json!({ "Action": "restore", "Key": "juego", "Version": first }));
+    turn();
+    assert_eq!((a.now().as_str(), b.now().as_str()), ("inicio", "inicio"));
+    // in both at once: nothing is touched until it is chosen
+    a.save("a3");
+    a.copy();
+    b.save("b3");
+    b.copy();
+    turn();
+    assert!(apart(&a) && apart(&b));
+    assert_eq!((a.now().as_str(), b.now().as_str()), ("a3", "b3"));
+    b.ask(json!({ "Action": "keep", "Key": "juego" }));
+    turn();
+    assert_eq!((a.now().as_str(), b.now().as_str()), ("b3", "b3"));
+    assert!(!apart(&a) && !apart(&b));
+    // (and what was not chosen is in the history)
+    let all = follow::whole(&b.e.store, "juego", serde_json::to_value(b.hist()).unwrap());
+    let ids: Vec<&str> = all["Versions"].as_array().unwrap().iter().map(|v| v["Id"].as_str().unwrap()).collect();
+    assert!(ids.iter().any(|i| i.starts_with("A|")), "{ids:?}");
+    // the other way round: taking the other's
+    a.save("a4");
+    a.copy();
+    b.save("b4");
+    b.copy();
+    turn();
+    let p = follow::aparts(&b.e.store)["juego"].clone();
+    b.ask(json!({ "Action": "take", "Key": "juego", "Store": p.path, "Version": p.version }));
+    turn();
+    assert_eq!((a.now().as_str(), b.now().as_str(), apart(&a), apart(&b)), ("a4", "a4", false, false));
 }
 
 #[test]

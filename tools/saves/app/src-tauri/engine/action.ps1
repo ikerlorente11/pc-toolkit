@@ -11,6 +11,7 @@ try {
         'scan'    { Invoke-SavesScan }
         'backup'  { Invoke-SavesPoint $r.Key $r }
         'restore' { Invoke-SavesRestore $r.Key $r.Version ([string]$r.Branch) ([bool]$r.Fork) }
+        'ready'   { Write-SavesReady $r.Key }
         'edit'    { Edit-SavesTimeline $r.Key { param($t) Set-VersionInfo $t $r.Version $r } }
         'branch'  { Edit-SavesTimeline $r.Key { param($t) foreach ($b in $t.Branches) { if ($b.Id -eq $r.Branch -and "$($r.Name)".Trim()) { $b.Name = "$($r.Name)".Trim() } } } }
         'ignore'  { Set-SavesIgnored $r.Key ([bool]$r.On) }

@@ -11,10 +11,16 @@ export interface Game {
 export interface Version {
   Id: string; When: string; Bytes: number; Parent: string | null; Branch: string
   Name: string; Tags: string[]; Note: string; Protected: boolean; Locked: boolean
+  /** where it was played, if several devices share the folder */
+  Device?: string
+  /** only in another device: its folder there and its name in it */
+  Store?: string; Version?: string
 }
 export interface Branch { Id: string; Name: string; From: string | null }
 export interface History { Versions: Version[]; Branches: Branch[]; At: string | null; Active: string }
-export interface Library { games: Game[]; lastScan: string | null; ignored: string[]; off: string[]; error: string | null }
+/** played in this device and in another one, each on its own: one has to be chosen */
+export interface Apart { Device: string; Path: string; Version: string; When: string; Mine: string }
+export interface Library { apart: Record<string, Apart>; games: Game[]; lastScan: string | null; ignored: string[]; off: string[]; error: string | null }
 export interface System { Id: string; Name: string; Kind: 'store' | 'emulator'; Console?: string; Detail: string }
 export interface Settings {
   folder: string; versions: number; interval: number; emuFolders: string[]; custom: { Name: string; Path: string }[]; systems: System[]
@@ -25,7 +31,8 @@ export type Request =
   | { Action: 'scan' }
   | { Action: 'backup'; Key: string; Name?: string; Tags?: string[] }
   | { Action: 'restore'; Key: string; Version: string; Branch?: string; Fork?: boolean }
-  | { Action: 'bring'; Key: string; Store: string; Version: string; Device: string }
+  | { Action: 'take'; Key: string; Store: string; Version: string }
+  | { Action: 'keep'; Key: string }
   | { Action: 'delete'; Key: string; Version: string }
   | { Action: 'edit'; Key: string; Version: string; Name?: string; Tags?: string[]; Note?: string; Protected?: boolean }
   | { Action: 'branch'; Key: string; Branch: string; Name: string }
@@ -45,15 +52,12 @@ const list = <T>(v: T[] | T | null | undefined): T[] => (Array.isArray(v) ? v : 
 
 export async function library(): Promise<Library> {
   const l = await call<Library>('library')
-  return { ...l, ignored: list(l.ignored), off: list(l.off), games: list(l.games).map((g) => ({ ...g, Tags: list(g.Tags), Dirs: list(g.Dirs), Platform: g.Platform || g.Label, Kind: g.Kind || 'game' })) }
+  return { ...l, apart: l.apart ?? {}, ignored: list(l.ignored), off: list(l.off), games: list(l.games).map((g) => ({ ...g, Tags: list(g.Tags), Dirs: list(g.Dirs), Platform: g.Platform || g.Label, Kind: g.Kind || 'game' })) }
 }
 export async function history(g: Game): Promise<History> {
   const h = await call<History>('history', { file: g.History })
   return { ...h, Branches: list(h.Branches), Versions: list(h.Versions).map((v) => ({ ...v, Tags: list(v.Tags) })) }
 }
-/** Other devices that keep their copies in the same folder */
-export interface Device { Device: string; Path: string; Versions: Pick<Version, 'Id' | 'When' | 'Name' | 'Tags'>[] }
-export const elsewhere = (g: Game) => (real ? call<Device[]>('elsewhere', { key: g.Key }) : Promise.resolve([] as Device[]))
 export const busy = () => call<string | null>('busy')
 export const request = (r: Request) => call<void>('request', { request: r })
 export const openDir = (path: string) => call<void>('open_dir', { path })

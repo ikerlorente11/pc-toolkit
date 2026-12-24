@@ -113,6 +113,14 @@ function Update-SavesEngine([string[]]$Skip) {
         if ($off -contains $e.Id) { continue }
         foreach ($g in $e.Games) { @{ name = $g.Key; files = @($g.Files | ForEach-Object { ConvertTo-GlobPath $_ }) } }
     }) + @($c.Custom | Where-Object { $off -notcontains 'custom' } | ForEach-Object { @{ name = $_.Name; files = @(ConvertTo-GlobPath $_.Path) } })
+    # Lo que el mismo juego guarda en otro equipo y Ludusavi no conoce en este (lo apunta follow.rs)
+    $extra = Read-SavesJson 'extra.json'
+    if ($extra) {
+        foreach ($p in $extra.PSObject.Properties) {
+            $g = $custom | Where-Object { $_.name -eq $p.Name } | Select-Object -First 1
+            if ($g) { $g.files = @($g.files) + @($p.Value) } else { $custom += @{ name = $p.Name; integration = 'extend'; files = @($p.Value) } }
+        }
+    }
     $roots = @($launchers | Where-Object { $off -notcontains $_.Id } | ForEach-Object { $_.Roots } | ForEach-Object { @{ store = $_.store; path = $_.path -replace '\\', '/' } })
     # Los juegos de las tiendas desactivadas también se encuentran por sus partidas en Documentos o AppData
     $ignore = @($c.Ignored) + @($Skip) + @((Get-SavesState).Games | Where-Object { $off -contains $_.System } | ForEach-Object { $_.Key }) | Where-Object { $_ } | Select-Object -Unique
@@ -292,6 +300,22 @@ function Get-UnplayedFiles([string]$Key) {
 function Get-LiveFiles([string]$Key) {
     $r = Invoke-Ludusavi @('backup', '--preview', '--force', '--no-cloud-sync', '--api', $Key)
     if ($r.games.ContainsKey($Key)) { $r.games[$Key].files.Keys | Where-Object { $r.games[$Key].files[$_].change -ne 'Removed' } }
+}
+
+# Para seguir con lo jugado en otro equipo (src/engine/follow.rs): copia lo que tiene ahora el juego y deja en
+# ready.json sus archivos o, si está abierto, su nombre (y entonces no copia nada)
+function Write-SavesReady([string]$Key) {
+    Invoke-SavesLocked 'Poniéndose al día con el otro equipo...' {
+        $game = (Get-SavesState).Games | Where-Object { $_.Key -eq $Key } | Select-Object -First 1
+        $open = if ($game) { Get-OpenGame $game }
+        $files = @()
+        if (-not $open) {
+            $failed = @(Get-FailedFiles (Backup-SavesGames @($Key)))
+            if ($failed) { throw "No se han podido copiar las partidas de ahora ($($failed[0]))." }
+            $files = @(Get-LiveFiles $Key)
+        }
+        Write-SavesJson 'ready.json' @{ Key = $Key; Open = $open; Files = $files }
+    }
 }
 
 # Copia solo esos juegos

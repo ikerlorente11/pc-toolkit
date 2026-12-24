@@ -2,7 +2,8 @@
 //! own history: Ludusavi keeps a list per folder, and with two writing it one would lose what the other did; and a
 //! Windows path means nothing on Linux. The first to come has the folder itself; the rest, `Equipos/<device>` inside it.
 //!
-//! From the others a version can be brought (`plan`): its files, in the folders this device's game uses.
+//! What another one has can be put here (`place`, `write`): its files, in the folders this device's game uses. When, in
+//! follow.rs.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fs;
@@ -10,11 +11,10 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 
 use serde::Deserialize;
-use serde_json::{json, Value};
 use serde_yaml_ng::Value as Yaml;
 
-use super::store::{history_name, nil, read};
-use super::timeline::Timeline;
+use super::store::nil;
+use super::timeline::Copy;
 
 pub const DEVICES: &str = "Equipos";
 
@@ -29,15 +29,23 @@ pub struct Mapping {
 }
 
 #[derive(Deserialize, Default)]
+struct Data {
+    #[serde(default, deserialize_with = "nil")]
+    hash: String,
+}
+
+#[derive(Deserialize, Default)]
 struct Entry {
     name: String,
     #[serde(default, deserialize_with = "nil")]
     when: String,
     #[serde(default)]
     os: Option<String>,
+    #[serde(default)]
+    locked: bool,
     /// (in a partial copy, a file without data is one no longer there)
     #[serde(default, deserialize_with = "nil")]
-    files: BTreeMap<String, Option<serde::de::IgnoredAny>>,
+    files: BTreeMap<String, Option<Data>>,
     #[serde(default, deserialize_with = "nil")]
     children: Vec<Entry>,
 }
@@ -79,44 +87,90 @@ pub fn foreign(folder: &Path, device: &str) -> bool {
     any && !mine
 }
 
-/// The folders of the other devices, with their names, from this one's.
-fn stores(own: &Path) -> Vec<(String, PathBuf)> {
+pub struct Other {
+    pub id: String,
+    pub path: PathBuf,
+}
+
+/// The name of the device a folder of copies is of.
+pub fn id(folder: &Path) -> String {
+    let named = fs::read_to_string(owner(folder)).map(|n| n.trim().to_string()).unwrap_or_default();
+    if !named.is_empty() {
+        return named;
+    }
+    match folder.parent() {
+        Some(up) if up.file_name().is_some_and(|n| n == DEVICES) => folder.file_name().unwrap_or_default().to_string_lossy().into_owned(),
+        _ => "PC".into(),
+    }
+}
+
+/// The folders of the other devices, from this one's.
+pub fn stores(own: &Path) -> Vec<Other> {
     let root = match own.parent() {
         Some(up) if up.file_name().is_some_and(|n| n == DEVICES) => up.parent().unwrap_or(up),
         _ => own,
     };
     let mut out = vec![];
     if root != own {
-        out.push((String::new(), root.to_path_buf()));
+        out.push(root.to_path_buf());
     }
-    for d in dirs(&root.join(DEVICES)).into_iter().filter(|d| d != own) {
-        out.push((d.file_name().unwrap_or_default().to_string_lossy().into_owned(), d));
-    }
-    out
+    out.extend(dirs(&root.join(DEVICES)).into_iter().filter(|d| d != own));
+    out.into_iter().map(|path| Other { id: id(&path), path }).collect()
 }
 
 fn find(store: &Path, key: &str) -> Option<(PathBuf, Mapping)> {
     dirs(store).into_iter().find_map(|d| mapping(&d).filter(|m| m.name == key).map(|m| (d, m)))
 }
 
-/// The versions of a game in the other devices, from the newest: for the window.
-pub fn list(own: &Path, key: &str) -> Value {
-    let mut out = vec![];
-    for (name, store) in stores(own) {
-        let Some((_, m)) = find(&store, key) else { continue };
-        let t: Option<Timeline> = read(&store.join(".partidas").join(history_name(key))).ok().flatten();
-        let mut versions: Vec<(String, Value)> = vec![];
-        let mut windows = false;
-        for b in m.backups.iter().flat_map(|b| b.children.iter().chain([b])) {
-            windows |= b.os.as_deref() == Some("windows");
-            let mark = t.as_ref().and_then(|t| t.versions.get(&b.name)).cloned().unwrap_or_default();
-            versions.push((b.when.clone(), json!({ "Id": b.name, "When": b.when, "Name": mark.name, "Tags": mark.tags })));
+/// The versions of a game in the folder of a device.
+pub fn versions(store: &Path, key: &str) -> Option<Vec<Copy>> {
+    let (dir, m) = find(store, key)?;
+    let copy = |b: &Entry| Copy { id: b.name.clone(), when: b.when.clone(), bytes: fs::metadata(dir.join(&b.name)).map(|m| m.len()).unwrap_or(0), locked: b.locked };
+    Some(m.backups.iter().flat_map(|b| b.children.iter().chain([b])).map(copy).collect())
+}
+
+pub fn when(store: &Path, key: &str, version: &str) -> String {
+    versions(store, key).into_iter().flatten().find(|v| v.id == version).map(|v| v.when).unwrap_or_default()
+}
+
+/// Whether that version is there whole (it may still be syncing).
+pub fn arrived(store: &Path, key: &str, version: &str) -> bool {
+    let Some((dir, m)) = find(store, key) else { return false };
+    let good = |name: &str| fs::File::open(dir.join(name)).is_ok_and(|f| zip::ZipArchive::new(f).is_ok());
+    m.backups.iter().any(|b| (b.name == version || b.children.iter().any(|c| c.name == version)) && good(&b.name) && good(version))
+}
+
+/// What a device has of its own, not the game's: its screen, its controls. It does not go to another one.
+fn own_thing(path: &str) -> bool {
+    let ext = path.rsplit('/').next().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_lowercase()).unwrap_or_default();
+    ["ini", "cfg", "conf", "reg", "vdf", "log"].contains(&ext.as_str())
+}
+
+/// The files of a version (whole: a partial copy over the full one it hangs from), and the copy each one is in.
+fn content<'a>(m: &'a Mapping, version: &str) -> Option<BTreeMap<&'a str, (&'a str, &'a str)>> {
+    let full = m.backups.iter().find(|b| b.name == version || b.children.iter().any(|c| c.name == version))?;
+    let part = full.children.iter().find(|c| c.name == version);
+    let mut out = BTreeMap::new();
+    for b in [Some(full), part].into_iter().flatten() {
+        for (f, data) in &b.files {
+            match data {
+                Some(d) => out.insert(f.as_str(), (b.name.as_str(), d.hash.as_str())),
+                None => out.remove(f.as_str()),
+            };
         }
-        versions.sort_by(|a, b| b.0.cmp(&a.0));
-        let device = if !name.is_empty() { name } else if windows { "PC".into() } else { "Otro equipo".into() };
-        out.push(json!({ "Device": device, "Path": store, "Versions": versions.into_iter().map(|v| v.1).collect::<Vec<_>>() }));
     }
-    Value::Array(out)
+    out.retain(|f, _| !own_thing(f));
+    Some(out)
+}
+
+/// Whether nothing was played between two versions of a device.
+pub fn equal(store: &Path, key: &str, a: &str, b: &str) -> bool {
+    if a == b {
+        return true;
+    }
+    let Some((_, m)) = find(store, key) else { return false };
+    let files = |v: &str| content(&m, v).map(|c| c.into_iter().map(|(f, (_, hash))| (f, hash)).collect::<Vec<_>>());
+    matches!((files(a), files(b)), (Some(a), Some(b)) if a == b)
 }
 
 /// A file of a copy: its path in the device it comes from, and where it is.
@@ -126,25 +180,15 @@ pub struct Item {
     entry: String,
 }
 
-/// The files of a version, whole: a partial copy over the full one it hangs from.
+/// The files of a version of another device.
 pub fn files(own: &Path, store: &Path, key: &str, version: &str) -> Result<Vec<Item>, String> {
     // (`store` comes from the page)
-    if !stores(own).iter().any(|(_, s)| s == store) {
+    if !stores(own).iter().any(|o| o.path == store) {
         return Err("Ese equipo ya no está.".into());
     }
     let (dir, m) = find(store, key).ok_or("Ese equipo ya no tiene copias de este juego.")?;
-    let full = m.backups.iter().find(|b| b.name == version || b.children.iter().any(|c| c.name == version)).ok_or("Esa versión ya no existe.")?;
-    let mut found: BTreeMap<&str, &str> = full.files.keys().map(|f| (f.as_str(), full.name.as_str())).collect();
-    if let Some(part) = full.children.iter().find(|c| c.name == version) {
-        for (f, data) in &part.files {
-            match data {
-                Some(_) => found.insert(f, &part.name),
-                None => found.remove(f.as_str()),
-            };
-        }
-    }
     let mut out = vec![];
-    for (path, zip) in found {
+    for (path, (zip, _)) in content(&m, version).ok_or("Esa versión ya no existe.")? {
         let drive = m.drives.iter().filter(|(_, d)| path.starts_with(d.as_str())).max_by_key(|(_, d)| d.len()).ok_or("No se entiende esa copia.")?;
         out.push(Item { path: path.into(), zip: dir.join(zip), entry: format!("{}{}", drive.0, &path[drive.1.len()..]) });
     }
@@ -218,25 +262,67 @@ pub fn place(items: &[Item], live: &[String], prefix: Option<&Path>) -> Vec<(usi
     out
 }
 
+fn bad(e: impl std::fmt::Display) -> String {
+    format!("Esa copia no se puede leer (¿se está sincronizando todavía?). No se ha cambiado nada. ({e})")
+}
+
+type Zips = HashMap<PathBuf, zip::ZipArchive<fs::File>>;
+
+fn open<'a>(zips: &'a mut Zips, item: &Item) -> Result<zip::read::ZipFile<'a, fs::File>, String> {
+    if !zips.contains_key(&item.zip) {
+        let z = zip::ZipArchive::new(fs::File::open(&item.zip).map_err(bad)?).map_err(bad)?;
+        zips.insert(item.zip.clone(), z);
+    }
+    zips.get_mut(&item.zip).unwrap().by_name(&item.entry).map_err(bad)
+}
+
+/// Two files of there for the same one of here (a game that has its saves twice there): the last one written.
+pub fn settle(items: &[Item], places: Vec<(usize, PathBuf)>) -> Result<Vec<(usize, PathBuf)>, String> {
+    let mut to: BTreeMap<PathBuf, Vec<usize>> = BTreeMap::new();
+    for (i, p) in places {
+        to.entry(p).or_default().push(i);
+    }
+    let mut zips = Zips::new();
+    let mut out = vec![];
+    for (p, from) in to {
+        let mut best = (None, from[0]);
+        if from.len() > 1 {
+            for i in from {
+                let t = open(&mut zips, &items[i])?.last_modified().map(|t| (t.year(), t.month(), t.day(), t.hour(), t.minute(), t.second()));
+                best = best.max((t, i));
+            }
+        }
+        out.push((best.1, p));
+    }
+    Ok(out)
+}
+
+fn data(items: &[Item], places: &[(usize, PathBuf)]) -> Result<HashMap<usize, Vec<u8>>, String> {
+    let mut zips = Zips::new();
+    let mut out: HashMap<usize, Vec<u8>> = HashMap::new();
+    for (i, _) in places {
+        if !out.contains_key(i) {
+            let mut bytes = vec![];
+            open(&mut zips, &items[*i])?.read_to_end(&mut bytes).map_err(bad)?;
+            out.insert(*i, bytes);
+        }
+    }
+    Ok(out)
+}
+
+/// Whether what there is here is already that.
+pub fn same(items: &[Item], places: &[(usize, PathBuf)]) -> Result<bool, String> {
+    let data = data(items, places)?;
+    Ok(places.iter().all(|(i, to)| fs::read(to).is_ok_and(|b| b == data[i])))
+}
+
 /// Everything is read before anything is written: a copy half arrived changes nothing.
 pub fn write(items: &[Item], places: &[(usize, PathBuf)]) -> Result<(), String> {
-    let mut zips: HashMap<&Path, zip::ZipArchive<fs::File>> = HashMap::new();
-    let mut data: HashMap<usize, Vec<u8>> = HashMap::new();
-    let bad = |e: String| format!("Esa copia no se puede leer (¿se está sincronizando todavía?). No se ha cambiado nada. ({e})");
-    for (i, _) in places {
-        if data.contains_key(i) {
+    let data = data(items, places)?;
+    for (i, to) in places {
+        if fs::read(to).is_ok_and(|b| b == data[i]) {
             continue;
         }
-        let item = &items[*i];
-        if !zips.contains_key(item.zip.as_path()) {
-            let z = zip::ZipArchive::new(fs::File::open(&item.zip).map_err(|e| bad(e.to_string()))?).map_err(|e| bad(e.to_string()))?;
-            zips.insert(&item.zip, z);
-        }
-        let mut bytes = vec![];
-        zips.get_mut(item.zip.as_path()).unwrap().by_name(&item.entry).map_err(|e| bad(e.to_string()))?.read_to_end(&mut bytes).map_err(|e| bad(e.to_string()))?;
-        data.insert(*i, bytes);
-    }
-    for (i, to) in places {
         let run = || -> std::io::Result<()> {
             if let Some(dir) = to.parent() {
                 fs::create_dir_all(dir)?;

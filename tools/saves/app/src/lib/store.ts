@@ -2,7 +2,7 @@ import { computed, reactive } from 'vue'
 import * as api from './api'
 
 export const store = reactive({
-  ready: false, error: null as string | null, update: null as string | null, games: [] as api.Game[], ignored: [] as string[], off: [] as string[], lastScan: null as string | null,
+  ready: false, error: null as string | null, update: null as string | null, games: [] as api.Game[], ignored: [] as string[], off: [] as string[], apart: {} as Record<string, api.Apart>, lastScan: null as string | null,
   busy: null as string | null, covers: {} as Record<string, string | null>, toast: null as { text: string; bad: boolean } | null, rev: 0
 })
 export const games = computed(() => store.games.filter((g) => !store.off.includes(g.System)))
@@ -16,7 +16,7 @@ export function toast(text: string, bad = false) {
 
 export async function load() {
   const l = await api.library()
-  Object.assign(store, { error: l.error, games: l.games, ignored: l.ignored, off: l.off, lastScan: l.lastScan, busy: await api.busy(), ready: true })
+  Object.assign(store, { error: l.error, games: l.games, ignored: l.ignored, off: l.off, apart: l.apart, lastScan: l.lastScan, busy: await api.busy(), ready: true })
   store.rev++
   void loadCovers()
 }
