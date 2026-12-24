@@ -1,6 +1,6 @@
 [package]
 name = "partidas"
-version = "0.2.0"
+version = "0.2.1"
 description = "Partidas: el historial de las partidas guardadas de tus juegos"
 authors = ["Iker Lorente"]
 license = "PolyForm-Noncommercial-1.0.0"
