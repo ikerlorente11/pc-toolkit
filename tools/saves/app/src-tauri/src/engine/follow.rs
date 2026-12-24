@@ -158,22 +158,28 @@ pub fn follow(h: &dyn Host, key: &str) -> Res<()> {
     if places.is_empty() {
         return set_apart(s, key, Some(apart("none")));
     }
-    let more = learn(s, key, &ready.live, &places)?;
-    if others::same(&items, &places)? {
-        if more {
+    let known = record(&own, key);
+    let there = record(&other.path, key);
+    // (the other one has already seen that they are the same)
+    if there.same.get(&theirs).is_some_and(|(d, id)| *d == others::id(&own) && *id == mine) {
+        return meet(s, &own, key, &other.id, &theirs, &theirs);
+    }
+    let (mine_of, theirs_of) = (known.devices.get(&other.id), there.devices.get(&others::id(&own)));
+    if others::same(&items, &places, mine_of.is_none() && theirs_of.is_none())? {
+        let here: Vec<_> = places.into_iter().filter(|(_, to)| to.exists()).collect();
+        if learn(s, key, &ready.live, &here)? {
             std::thread::sleep(Duration::from_millis(1100));
             h.copy(key)?;
         }
         return meet(s, &own, key, &other.id, &theirs, &theirs);
     }
-    let known = record(&own, key);
-    let there = record(&other.path, key);
     let still = |then: &str| others::equal(&own, key, then, &mine);
-    let only_theirs = known.devices.get(&other.id).is_some_and(|m| still(&m.mine)) || there.devices.get(&others::id(&own)).is_some_and(|m| still(&m.theirs));
+    let only_theirs = mine_of.is_some_and(|m| still(&m.mine)) || theirs_of.is_some_and(|m| still(&m.theirs));
     if !only_theirs {
         s.log(&format!("{key}: se ha jugado aquí y en {} por separado; falta elegir", other.id));
         return set_apart(s, key, Some(apart("both")));
     }
+    learn(s, key, &ready.live, &places)?;
     put(h, &own, key, &other.id, &theirs, &theirs, &items, &places)
 }
 

@@ -140,10 +140,15 @@ pub fn arrived(store: &Path, key: &str, version: &str) -> bool {
     m.backups.iter().any(|b| (b.name == version || b.children.iter().any(|c| c.name == version)) && good(&b.name) && good(version))
 }
 
-/// What a device has of its own, not the game's: its screen, its controls. It does not go to another one.
+/// What a device has of its own, not the game's: its screen, its controls, Unity's statistics. It does not go to another
+/// one, nor counts as having played.
 fn own_thing(path: &str) -> bool {
-    let ext = path.rsplit('/').next().and_then(|n| n.rsplit_once('.')).map(|(_, e)| e.to_lowercase()).unwrap_or_default();
-    ["ini", "cfg", "conf", "reg", "vdf", "log"].contains(&ext.as_str())
+    let path = path.to_lowercase();
+    let name = split(&path).1;
+    let (stem, ext) = name.rsplit_once('.').unwrap_or((name, ""));
+    path.contains("/analytics/")
+        || ["ini", "cfg", "conf", "reg", "vdf", "log"].contains(&ext)
+        || ["settings", "prefs", "preferences", "userpreferences", "options", "config", "log"].contains(&stem)
 }
 
 /// The files of a version (whole: a partial copy over the full one it hangs from), and the copy each one is in.
@@ -259,6 +264,16 @@ pub fn place(items: &[Item], live: &[String], prefix: Option<&Path>) -> Vec<(usi
         }
         out.extend(to.into_iter().map(|t| (i, t)));
     }
+    // An emulator's, in folders that have nothing in common (a memory card): the file called the same, if there is only one
+    if out.is_empty() {
+        for (i, item) in items.iter().enumerate() {
+            let name = split(&item.path).1;
+            let mut found = live.iter().filter(|f| split(&f.replace('\\', "/")).1.eq_ignore_ascii_case(name));
+            if let (Some(f), None) = (found.next(), found.next()) {
+                out.push((i, PathBuf::from(f)));
+            }
+        }
+    }
     out
 }
 
@@ -310,10 +325,12 @@ fn data(items: &[Item], places: &[(usize, PathBuf)]) -> Result<HashMap<usize, Ve
     Ok(out)
 }
 
-/// Whether what there is here is already that.
-pub fn same(items: &[Item], places: &[(usize, PathBuf)]) -> Result<bool, String> {
+/// Whether what there is here is already that. `first`: they had not met yet; then a file that is only there (an old
+/// backup of the game's own) does not make them different.
+pub fn same(items: &[Item], places: &[(usize, PathBuf)], first: bool) -> Result<bool, String> {
     let data = data(items, places)?;
-    Ok(places.iter().all(|(i, to)| fs::read(to).is_ok_and(|b| b == data[i])))
+    let here: Vec<_> = places.iter().filter(|(_, to)| to.exists()).collect();
+    Ok((first || here.len() == places.len()) && !here.is_empty() && here.iter().all(|(i, to)| fs::read(to).is_ok_and(|b| b == data[i])))
 }
 
 /// Everything is read before anything is written: a copy half arrived changes nothing.

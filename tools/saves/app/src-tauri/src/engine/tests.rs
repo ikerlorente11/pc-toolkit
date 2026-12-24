@@ -241,6 +241,10 @@ fn two_devices_go_on() {
         put(folder.join(".partidas/equipo.txt"), name);
         w.e.store.change_config(|c| c.folder = folder.display().to_string()).unwrap();
         w.save("inicio");
+        // what each one has of its own, before they meet
+        put(w.dir.join("juego/Slot/settings"), name);
+        put(w.dir.join(format!("juego/Slot/a.sav.bak{name}")), name);
+        put(w.dir.join("juego/Unity/x/Analytics/values"), name);
         w.ask(json!({ "Action": "custom", "On": true, "Path": w.dir.join("juego").display().to_string() }));
         w.copy();
     }
@@ -319,6 +323,9 @@ fn where_things_go() {
     let to = others::place(&items[..1], &[], Some(Path::new("/p/drive_c")));
     assert_eq!(to[0].1, Path::new("/p/drive_c/users/steamuser/AppData/LocalLow/Team Cherry/Hollow Knight/user1.dat"));
     assert!(others::place(&items, &[], None).is_empty());
+    // a memory card, in folders with nothing in common
+    let to = others::place(&others::fake(&["G:/Emuladores/PS2/PCSX2/memcards/Mcd001.ps2"]), &["/home/deck/Emulation/saves/pcsx2/saves/Mcd001.ps2".into()], None);
+    assert_eq!(to, [(0, PathBuf::from("/home/deck/Emulation/saves/pcsx2/saves/Mcd001.ps2"))]);
 }
 
 /// A PARAM.SFO with those texts.
