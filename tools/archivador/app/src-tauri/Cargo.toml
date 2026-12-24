@@ -1,6 +1,6 @@
 [package]
 name = "el-archivador"
-version = "0.3.0"
+version = "0.4.0"
 description = "El Archivador: sube, baja y sincroniza carpetas de este PC con tu Archivador"
 authors = ["Iker Lorente"]
 license = "PolyForm-Noncommercial-1.0.0"

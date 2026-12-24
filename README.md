@@ -387,6 +387,9 @@ En su página de ajustes:
   Configuración: `%APPDATA%\com.ikerlorente11.archivador\archivador.json`.
 - **Actualizaciones:** se actualiza sola si no la gestiona PC Toolkit, es decir, si no existe la tarea
   `PcToolkitArchivador`. El instalador también está en la release «descargas» (`ElArchivador-Setup.exe`).
+- **Linux (también Steam Deck):** es un AppImage, `ElArchivador.AppImage` en la release «descargas». Al abrirla se pone en el
+  menú y deja un servicio de systemd del usuario que trabaja sin ventana; se actualiza sola. Lo compila el CI
+  (`linux-app.yml`) con la misma etiqueta que el instalador de Windows.
 - **Publicar una versión nueva:** subir `version` en `src-tauri/tauri.conf.json`, `package.json`, `Cargo.toml` y
   `Cargo.lock`, y etiquetar `archivador-v<versión>`. El CI compila el instalador cuando cambia `tools/archivador/app`.
 - **Desarrollo:** `cd tools/archivador/app && pnpm install && pnpm tauri dev`; tests `cargo test --lib` en
@@ -563,6 +566,10 @@ usan otros programas (se quita desde Configuración → Aplicaciones).
   quedan ahí.
 - Por dentro: el motor son los scripts de `app/src-tauri/engine` (van en el instalador). `watch.ps1` vigila mientras la app
   está en marcha y `action.ps1` hace lo que pide la ventana. Ludusavi se descarga la primera vez, con su huella comprobada.
+- **Linux (también Steam Deck):** es un AppImage, `Partidas.AppImage` en la release «descargas». Al abrirla se pone en el
+  menú y deja un servicio de systemd del usuario que trabaja sin ventana; se actualiza sola. El motor es el de
+  `src-tauri/src/engine` (Rust), con los mismos archivos que el de PowerShell. Con la carpeta de copias compartida, los
+  equipos llevan un solo historial.
 - El CI compila el instalador cuando cambia `tools/saves/app` y, con una etiqueta `partidas-v<versión>`, lo publica en
   Releases. Para una versión nueva: subir `version` en `src-tauri/tauri.conf.json`, `package.json`, `Cargo.toml` y
   `Cargo.lock`, y etiquetar.
