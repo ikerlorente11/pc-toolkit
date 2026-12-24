@@ -78,10 +78,12 @@
       <p>{{ game.Name }} quedará como en este punto: <b><template v-if="target.Name">{{ target.Name }}, </template>{{ when(target.When).toLowerCase() }}</b>. Lo que tienes ahora se guarda antes. Cierra el juego primero.</p>
       <label v-if="!targetHead" class="field"><span>Después de este punto hay más copias. Lo que juegues irá a una rama nueva:</span><input v-model="name" class="input" maxlength="40" /></label>
       <p v-else-if="branchOf(target).Id !== h.Active">Seguirás en la rama «{{ branchOf(target).Name }}».</p>
-      <p v-if="game.System === 'steam'" class="hint">Si Steam pregunta por la nube al abrirlo, elige los archivos de este PC.</p>
+      <p v-if="game.System === 'steam'" class="hint">Si Steam pregunta por la nube al abrirlo, elige los archivos de este {{ linux ? 'equipo' : 'PC' }}.</p>
+      <p v-if="game.Synced" class="hint">Esta carpeta está sincronizada con otro equipo: allí también quedará como en este punto. Cierra el juego en los dos.</p>
     </Modal>
     <Modal v-if="dialog === 'fork' && picked" title="Crear una rama" ok="Crear rama" @close="dialog = ''" @ok="restore(true)">
       <p>Para probar otro camino sin tocar el que llevas. El juego quedará como en este punto (<b>{{ when(picked.When).toLowerCase() }}</b>) y lo que juegues se guardará en la rama nueva. Cierra el juego primero.</p>
+      <p v-if="game.Synced" class="hint">Esta carpeta está sincronizada con otro equipo: allí también quedará como en este punto. Cierra el juego en los dos.</p>
       <label class="field"><span>Nombre de la rama</span><input v-model="name" class="input" maxlength="40" /></label>
     </Modal>
     <Modal v-if="dialog === 'point'" title="Guardar punto" ok="Guardar" @close="dialog = ''" @ok="point">
@@ -102,6 +104,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import * as api from '../lib/api'
+import { linux } from '../lib/platform'
 import type { Game, Version } from '../lib/api'
 import { plural, size, tagStyle, when } from '../lib/format'
 import { color, graph, LANE, ROW, x } from '../lib/graph'

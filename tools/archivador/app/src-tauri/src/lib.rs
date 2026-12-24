@@ -231,8 +231,8 @@ pub fn service() {
     core.transfers.load_history(data.join("history.json"));
     transfers::start(core.clone());
     sync::start(core.clone());
-    // ends only with a new version in its place: systemd starts that one
-    updater::watch(env!("CARGO_PKG_VERSION"));
+    // until the window asks for its turn or a new version takes the place of this one: systemd starts it again
+    updater::watch(env!("CARGO_PKG_VERSION"), || linux::asked(&data));
     core.transfers.save_history(true);
 }
 
@@ -286,7 +286,7 @@ pub fn run() {
             // the service, if it is working, leaves the work to the window (kept until the process ends)
             #[cfg(target_os = "linux")]
             {
-                let turn = linux::take_turn(&data_dir).ok_or("El Archivador ya está sincronizando en otro proceso")?;
+                let turn = linux::take_turn(&data_dir, std::time::Duration::from_secs(15)).ok_or("El Archivador ya está sincronizando en otro proceso")?;
                 app.manage(Mutex::new(turn));
                 std::thread::spawn(linux::integrate);
             }

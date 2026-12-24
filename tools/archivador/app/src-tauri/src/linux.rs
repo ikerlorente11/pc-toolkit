@@ -9,7 +9,6 @@
 //! The same file in El Archivador and Partidas; only the constants change.
 
 use std::fs::{self, File};
-use std::io::{Read, Seek, Write};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -31,6 +30,7 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 }
 
 /// The same folders Tauri gives the window.
+#[allow(dead_code)]
 pub fn config_dir() -> PathBuf {
     xdg("XDG_CONFIG_HOME", ".config").join(IDENTIFIER)
 }
@@ -66,51 +66,52 @@ pub fn system(program: &str) -> Command {
 
 // ---- whose turn it is ----
 
-/// Held while this process does the work; let go when it ends.
+/// Held while this process does the work; let go when it ends, however it ends.
 pub struct Turn(#[allow(dead_code)] File);
 
-fn try_turn(dir: &Path, who: &str) -> Result<Turn, Option<u32>> {
+fn try_turn(dir: &Path) -> Option<Turn> {
     let _ = fs::create_dir_all(dir);
-    let Ok(mut file) = File::options().read(true).write(true).create(true).truncate(false).open(dir.join("turn.lock")) else { return Err(None) };
-    if file.try_lock().is_err() {
-        // "service 1234": only the service is ever asked to leave
-        let mut text = String::new();
-        let _ = file.read_to_string(&mut text);
-        return Err(text.trim().strip_prefix("service ").and_then(|p| p.parse().ok()));
-    }
-    let _ = file.set_len(0);
-    let _ = file.rewind();
-    let _ = write!(file, "{who} {}", std::process::id());
-    let _ = file.flush();
-    Ok(Turn(file))
+    let file = File::options().read(true).write(true).create(true).truncate(false).open(dir.join("turn.lock")).ok()?;
+    file.try_lock().ok()?;
+    let _ = fs::remove_file(wanted(dir));
+    Some(Turn(file))
+}
+
+/// Left by the window while it waits for its turn.
+fn wanted(dir: &Path) -> PathBuf {
+    dir.join("turn.wanted")
 }
 
 /// The service: waits for as long as it takes.
 pub fn wait_turn(dir: &Path) -> Turn {
     loop {
-        if let Ok(turn) = try_turn(dir, "service") {
+        if let Some(turn) = try_turn(dir) {
             return turn;
         }
         std::thread::sleep(Duration::from_secs(3));
     }
 }
 
-/// The window: the service leaves it (systemd starts it again, and it waits).
-pub fn take_turn(dir: &Path) -> Option<Turn> {
+/// Whether the window waits: the service ends as soon as what it is doing allows (systemd starts it again, and then it
+/// is the one that waits).
+pub fn asked(dir: &Path) -> bool {
+    wanted(dir).exists()
+}
+
+/// The window: asks the service to leave, and waits (none: it did not in that time).
+pub fn take_turn(dir: &Path, limit: Duration) -> Option<Turn> {
     let start = Instant::now();
-    let mut asked = None;
-    while start.elapsed() < Duration::from_secs(15) {
-        match try_turn(dir, "window") {
-            Ok(turn) => return Some(turn),
-            Err(Some(pid)) if asked != Some(pid) => {
-                let _ = system("kill").arg(pid.to_string()).status();
-                asked = Some(pid);
-            }
-            Err(_) => {}
+    loop {
+        if let Some(turn) = try_turn(dir) {
+            return Some(turn);
         }
+        if start.elapsed() > limit {
+            let _ = fs::remove_file(wanted(dir));
+            return None;
+        }
+        let _ = fs::write(wanted(dir), "");
         std::thread::sleep(Duration::from_millis(100));
     }
-    None
 }
 
 // ---- in the system ----
@@ -208,13 +209,20 @@ mod tests {
     #[test]
     fn one_at_a_time() {
         let dir = std::env::temp_dir().join(format!("{ID}-turn-{}", std::process::id()));
-        let first = try_turn(&dir, "service").ok().unwrap();
-        // held: it says who has it
-        assert_eq!(try_turn(&dir, "window").err(), Some(Some(std::process::id())));
-        drop(first);
-        let window = try_turn(&dir, "window").ok().unwrap();
-        // a window is never asked to leave
-        assert_eq!(try_turn(&dir, "window").err(), Some(None));
+        let service = wait_turn(&dir);
+        assert!(!asked(&dir));
+        // it does not leave: the window gives up, and nothing stays asked
+        assert!(take_turn(&dir, Duration::from_millis(250)).is_none());
+        assert!(!asked(&dir));
+        // it does
+        let at = dir.clone();
+        let window = std::thread::spawn(move || take_turn(&at, Duration::from_secs(5)));
+        while !asked(&dir) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        drop(service);
+        let window = window.join().unwrap().unwrap();
+        assert!(!asked(&dir) && try_turn(&dir).is_none());
         drop(window);
         let _ = fs::remove_dir_all(&dir);
     }

@@ -117,18 +117,19 @@ fn fetch(current: &str) -> Result<Option<(PathBuf, String)>, String> {
     Ok(Some((file, version)))
 }
 
-/// The service: a new version is looked for a few minutes after starting and every six hours; it comes back when one has
-/// taken the place of this one.
+/// The service: a new version is looked for a few minutes after starting and every six hours. It comes back when one has
+/// taken the place of this one, or when it has to `leave`.
 #[cfg(target_os = "linux")]
-pub fn watch(current: &str) {
-    std::thread::sleep(Duration::from_secs(300));
-    loop {
-        if let Ok(Some((file, _))) = fetch(current) {
-            if replace(&file) {
+pub fn watch(current: &str, leave: impl Fn() -> bool) {
+    let mut next = std::time::Instant::now() + Duration::from_secs(300);
+    while !leave() {
+        if std::time::Instant::now() >= next {
+            next += Duration::from_secs(6 * 3600);
+            if fetch(current).ok().flatten().is_some_and(|(file, _)| replace(&file)) {
                 return;
             }
         }
-        std::thread::sleep(Duration::from_secs(6 * 3600));
+        std::thread::sleep(Duration::from_millis(500));
     }
 }
 

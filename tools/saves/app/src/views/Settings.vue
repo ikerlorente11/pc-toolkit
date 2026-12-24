@@ -25,7 +25,7 @@
 
       <section>
         <h2>Sistemas</h2>
-        <p>Lo que se ha encontrado en este PC. Quita los que no quieras guardar.</p>
+        <p>Lo que se ha encontrado en este {{ linux ? 'equipo' : 'PC' }}. Quita los que no quieras guardar.</p>
         <label v-for="y in systems" :key="y.Id" class="row">
           <div><strong>{{ y.Console ? `${y.Console} · ${y.Name}` : y.Name }}</strong><small>{{ count(y.Id) }}{{ y.Detail ? ` · ${y.Detail}` : '' }}</small></div>
           <input type="checkbox" class="switch" role="switch" :checked="!store.off.includes(y.Id)" @change="list('Off', y.Id, !checked($event))" />
@@ -52,7 +52,7 @@
       <section>
         <h2>Aplicación</h2>
         <label class="row">
-          <div><strong>Iniciar con Windows</strong><small>{{ s.managed ? 'Lo hace PC Toolkit: se cambia en su panel.' : 'En la bandeja, sin abrir la ventana. Solo se guardan las partidas mientras Partidas está en marcha.' }}</small></div>
+          <div><strong>{{ linux ? 'Guardar siempre' : 'Iniciar con Windows' }}</strong><small>{{ linux ? 'Desde que se enciende, también en Modo Juego y sin abrir la app. Sin esto, solo se guardan las partidas mientras Partidas está abierta.' : s.managed ? 'Lo hace PC Toolkit: se cambia en su panel.' : 'En la bandeja, sin abrir la ventana. Solo se guardan las partidas mientras Partidas está en marcha.' }}</small></div>
           <input type="checkbox" class="switch" role="switch" :checked="s.managed || s.autostart" :disabled="s.managed" @change="autostart" />
         </label>
         <div class="row">
@@ -69,6 +69,7 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import * as api from '../lib/api'
 import { openDir, openLog, type Request, type Settings, type System } from '../lib/api'
+import { linux } from '../lib/platform'
 import { plural } from '../lib/format'
 import { act, scanSoon, store, toast } from '../lib/store'
 import Icon from '../components/Icon.vue'

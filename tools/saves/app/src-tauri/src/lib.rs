@@ -1,19 +1,27 @@
-//! Partidas for Windows: finds the games' saves, keeps a history of them and shows it. It lives in the tray.
+//! Partidas for Windows and Linux: finds the games' saves, keeps a history of them and shows it. It lives in the tray.
 //!
 //! - engine/: the scripts (PowerShell) that find the games and copy and restore their saves. `watch.ps1` runs while the
 //!   app does; every change the window asks for goes through `action.ps1`. They leave what the window shows in the data
-//!   folder (state.json, history/, busy.json, error.txt), which this side only reads.
+//!   folder (state.json, history/, busy.json, error.txt), which this side only reads. Windows only: Linux has it in Rust
+//!   (src/engine), with the same files.
+//! - linux.rs: what is different there (the AppImage in the menu, the service that works without a window).
 //! - covers.rs: the covers, from Steam (also the ones Steam ROM Manager put for the emulators) or a chosen image.
 //! - updater.rs: new versions. PC Toolkit is not needed; with it, its task starts the app instead of the app itself.
 
 mod covers;
+mod engine;
+#[cfg(target_os = "linux")]
+mod linux;
 mod updater;
 
 use std::fs;
 use std::path::{Path, PathBuf};
+#[cfg(not(target_os = "linux"))]
 use std::process::Command;
-use std::sync::{Mutex, OnceLock};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+#[cfg(not(target_os = "linux"))]
+use std::{sync::Mutex, time::UNIX_EPOCH};
+use std::sync::OnceLock;
+use std::time::{Duration, SystemTime};
 
 use serde_json::{json, Value};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
@@ -23,6 +31,9 @@ use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 
 /// The data folder: the app's, or another for testing.
 pub fn data() -> PathBuf {
+    #[cfg(target_os = "linux")]
+    let own = || linux::data_dir().join("data");
+    #[cfg(not(target_os = "linux"))]
     let own = || PathBuf::from(std::env::var("LOCALAPPDATA").unwrap_or_default()).join("com.ikerlorente11.partidas").join("data");
     std::env::var("PARTIDAS_DATA").map(PathBuf::from).unwrap_or_else(|_| own())
 }
@@ -30,8 +41,13 @@ pub fn data() -> PathBuf {
 fn testing() -> bool {
     std::env::var_os("PARTIDAS_HIDDEN").is_some()
 }
+#[cfg(not(target_os = "linux"))]
 static ENGINE: OnceLock<PathBuf> = OnceLock::new();
+/// (there once this process has the turn: until then, the service is working)
+#[cfg(target_os = "linux")]
+static ENGINE: OnceLock<engine::Engine> = OnceLock::new();
 /// One of the engine's scripts, ready to run without a window.
+#[cfg(not(target_os = "linux"))]
 fn script(name: &str) -> Command {
     let mut c = hidden("powershell.exe");
     c.args(["-NoProfile", "-ExecutionPolicy", "Bypass", "-File"]).arg(ENGINE.get().expect("the engine's folder").join(name)).env("PARTIDAS_DATA", data());
@@ -51,7 +67,9 @@ pub fn read_json(path: &Path) -> Option<Value> {
     None
 }
 
+#[cfg(not(target_os = "linux"))]
 fn hidden(program: &str) -> Command {
+    #[allow(unused_mut)]
     let mut c = Command::new(program);
     #[cfg(windows)]
     {
@@ -81,7 +99,11 @@ fn settings(app: AppHandle) -> Value {
     let config = read_json(&data().join("config.json")).unwrap_or(json!({}));
     let state = read_json(&data().join("state.json")).unwrap_or(json!({}));
     let folder = config["Folder"].as_str().filter(|f| !f.is_empty()).map(String::from)
-        .unwrap_or_else(|| format!("{}\\Partidas guardadas", std::env::var("USERPROFILE").unwrap_or_default()));
+        .unwrap_or_else(|| PathBuf::from(std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default()).join("Partidas guardadas").display().to_string());
+    #[cfg(target_os = "linux")]
+    let autostart = linux::service_on();
+    #[cfg(not(target_os = "linux"))]
+    let autostart = app.autolaunch().is_enabled().unwrap_or(false);
     json!({
         "folder": folder,
         "versions": config["Versions"].as_i64().filter(|n| *n > 0).unwrap_or(50),
@@ -89,7 +111,7 @@ fn settings(app: AppHandle) -> Value {
         "emuFolders": config["EmuFolders"],
         "custom": config["Custom"],
         "systems": state["Systems"],
-        "autostart": app.autolaunch().is_enabled().unwrap_or(false),
+        "autostart": autostart,
         "managed": updater::managed(),
         "version": app.package_info().version.to_string(),
     })
@@ -97,6 +119,12 @@ fn settings(app: AppHandle) -> Value {
 
 #[tauri::command(async)]
 fn set_autostart(app: AppHandle, on: bool) -> Result<(), String> {
+    // (the service does it all: the window has no need to be open)
+    #[cfg(target_os = "linux")]
+    if true {
+        linux::set_service(on);
+        return if linux::service_on() == on { Ok(()) } else { Err("No se ha podido cambiar.".into()) };
+    }
     let a = app.autolaunch();
     if on { a.enable() } else { a.disable() }.map_err(|e| e.to_string())
 }
@@ -110,8 +138,13 @@ fn busy() -> Option<String> {
     }
     let b = read_json(&path)?;
     let pid = b["Pid"].as_u64()?;
+    #[cfg(target_os = "linux")]
+    let there = Path::new("/proc").join(pid.to_string()).exists();
+    #[cfg(not(target_os = "linux"))]
     let out = hidden("tasklist").args(["/NH", "/FO", "CSV", "/FI", &format!("PID eq {pid}")]).output().ok()?;
-    String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\"")).then(|| b["Text"].as_str().unwrap_or_default().to_string())
+    #[cfg(not(target_os = "linux"))]
+    let there = String::from_utf8_lossy(&out.stdout).contains(&format!("\"{pid}\""));
+    there.then(|| b["Text"].as_str().unwrap_or_default().to_string())
 }
 
 /// `file` comes from the page: only the tool's names (20 hexadecimal digits), never a path.
@@ -126,11 +159,21 @@ fn history(file: String) -> Result<Value, String> {
     Ok(read_json(&data().join("history").join(format!("{id}.json"))).unwrap_or(json!({ "Versions": [], "Branches": [] })))
 }
 
+/// Asks the engine for a change and waits for it. The error is the engine's own text.
+#[cfg(target_os = "linux")]
+#[tauri::command(async)]
+fn request(request: Value) -> Result<(), String> {
+    ENGINE.wait().request(&request)
+}
+
 /// One change at a time. The settings apart: they do not have to wait for a scan to finish.
+#[cfg(not(target_os = "linux"))]
 static ACTIONS: Mutex<()> = Mutex::new(());
+#[cfg(not(target_os = "linux"))]
 static SETTINGS: Mutex<()> = Mutex::new(());
 
 /// Asks the engine for a change and waits for it. The error is the engine's own text.
+#[cfg(not(target_os = "linux"))]
 #[tauri::command(async)]
 fn request(request: Value) -> Result<(), String> {
     let which = match request["Action"].as_str() {
@@ -152,25 +195,78 @@ fn request(request: Value) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn open_dir(path: String) -> Result<(), String> {
-    let p = PathBuf::from(path.replace('/', "\\"));
+    let p = PathBuf::from(if cfg!(windows) { path.replace('/', "\\") } else { path });
     if !p.is_dir() {
         return Err("Esa carpeta ya no existe.".into());
     }
-    Command::new("explorer.exe").arg(p).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open(&p, "explorer.exe")
 }
 
 #[tauri::command(async)]
 fn open_log() -> Result<(), String> {
-    Command::new("notepad.exe").arg(data().join("Saves.log")).spawn().map(|_| ()).map_err(|e| e.to_string())
+    open(&data().join("Saves.log"), "notepad.exe")
+}
+
+/// With that program; on Linux, with the one the system has for it.
+fn open(path: &Path, program: &str) -> Result<(), String> {
+    #[cfg(target_os = "linux")]
+    let mut c = {
+        let _ = program;
+        linux::system("xdg-open")
+    };
+    #[cfg(not(target_os = "linux"))]
+    let mut c = Command::new(program);
+    c.arg(path).spawn().map(|_| ()).map_err(|e| e.to_string())
 }
 
 /// Keeps the watcher running. It closes by itself when this process ends, once it has finished what it was doing (so
 /// it is never cut in the middle of a copy).
+#[cfg(not(target_os = "linux"))]
 fn keep_watcher() {
     loop {
         let _ = script("watch.ps1").args(["-Parent", &std::process::id().to_string()]).status();
         std::thread::sleep(Duration::from_secs(10));
     }
+}
+
+/// Takes the turn from the service (once it has finished what it was doing) and works until the process ends.
+#[cfg(target_os = "linux")]
+fn keep_watcher() {
+    let dir = data();
+    let _turn = loop {
+        if let Some(turn) = linux::take_turn(&dir, Duration::from_secs(3600)) {
+            break turn;
+        }
+    };
+    engine::watch::run(ENGINE.get_or_init(new_engine), || false);
+}
+
+#[cfg(target_os = "linux")]
+fn new_engine() -> engine::Engine {
+    engine::Engine::new(data(), PathBuf::from(std::env::var_os("HOME").unwrap_or_default()))
+}
+
+/// The work without a window (`--service`, see linux.rs), whenever the window is not doing it.
+#[cfg(target_os = "linux")]
+pub fn service() {
+    let dir = data();
+    let _turn = linux::wait_turn(&dir);
+    let over = std::sync::atomic::AtomicBool::new(false);
+    let leave = || linux::asked(&dir) || over.load(std::sync::atomic::Ordering::Relaxed);
+    std::thread::scope(|s| {
+        // a new version in the place of this one: systemd starts that one
+        s.spawn(|| {
+            updater::watch(env!("CARGO_PKG_VERSION"), leave);
+            over.store(true, std::sync::atomic::Ordering::Relaxed);
+        });
+        engine::watch::run(&new_engine(), leave);
+    });
+}
+
+/// Out of the menu and the start of the system (`--uninstall`). The copies stay.
+#[cfg(target_os = "linux")]
+pub fn uninstall() {
+    linux::remove();
 }
 
 fn show(app: &AppHandle) {
@@ -189,7 +285,7 @@ fn tray(app: &tauri::App) -> tauri::Result<()> {
         &MenuItem::with_id(app, "open", "Abrir Partidas", true, None::<&str>)?,
         &MenuItem::with_id(app, "scan", "Guardar todo ahora", true, None::<&str>)?,
         &PredefinedMenuItem::separator(app)?,
-        &MenuItem::with_id(app, "quit", "Salir (deja de guardar)", true, None::<&str>)?,
+        &MenuItem::with_id(app, "quit", if cfg!(windows) { "Salir (deja de guardar)" } else { "Cerrar" }, true, None::<&str>)?,
     ])?;
     TrayIconBuilder::with_id("tray")
         .icon(app.default_window_icon().cloned().expect("the app's icon"))
@@ -245,8 +341,14 @@ pub fn run() {
         .manage(updater::Updater::default())
         .setup(move |app| {
             // (without the \\?\ of long paths, which PowerShell does not take)
+            #[cfg(not(target_os = "linux"))]
             let engine = app.path().resource_dir()?.join("engine").to_string_lossy().trim_start_matches(r"\\?\").to_string();
+            #[cfg(not(target_os = "linux"))]
             let _ = ENGINE.set(PathBuf::from(engine));
+            #[cfg(target_os = "linux")]
+            if !testing() {
+                std::thread::spawn(linux::integrate);
+            }
             let first = !data().exists();
             let dir = data().join("covers");
             fs::create_dir_all(&dir)?;
@@ -254,9 +356,16 @@ pub fn run() {
 
             // starts with Windows from the first run (with PC Toolkit, its task starts it instead)
             if first && !testing() && !cfg!(debug_assertions) && !updater::managed() {
+                #[cfg(not(target_os = "linux"))]
                 let _ = app.autolaunch().enable();
+                #[cfg(target_os = "linux")]
+                std::thread::spawn(|| linux::set_service(true));
             }
-            if !testing() {
+            #[cfg(target_os = "linux")]
+            let with_tray = !testing() && !linux::from_steam();
+            #[cfg(not(target_os = "linux"))]
+            let with_tray = !testing();
+            if with_tray {
                 tray(app)?;
             }
             if !start_hidden {
@@ -270,6 +379,13 @@ pub fn run() {
         .on_window_event(|window, event| {
             // closing the window leaves it in the tray, still saving
             if let WindowEvent::CloseRequested { api, .. } = event {
+                // Linux: the service goes on. From Steam there is no tray to stay in either
+                #[cfg(target_os = "linux")]
+                if linux::service_on() || linux::from_steam() {
+                    let _ = window.hide();
+                    window.app_handle().exit(0);
+                    return;
+                }
                 api.prevent_close();
                 let _ = window.hide();
             }
@@ -283,6 +399,10 @@ pub fn run() {
         .run(|app, event| {
             // a new version downloaded and not installed yet installs on closing
             if let tauri::RunEvent::Exit = event {
+                #[cfg(target_os = "linux")]
+                if let Some(engine) = ENGINE.get() {
+                    engine.finish();
+                }
                 updater::on_exit(app);
             }
         });

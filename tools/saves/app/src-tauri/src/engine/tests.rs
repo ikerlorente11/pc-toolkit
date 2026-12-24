@@ -1,0 +1,247 @@
+//! With Ludusavi's real program (LUDUSAVI: its file; without it, these are skipped) and made-up games only.
+
+use super::*;
+
+struct World {
+    e: Engine,
+    dir: PathBuf,
+}
+
+impl Drop for World {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.dir);
+    }
+}
+
+fn folder(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("partidas-{tag}-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(dir.join("home")).unwrap();
+    // (/tmp may be a link)
+    PathBuf::from(fs::canonicalize(dir).unwrap().to_string_lossy().trim_start_matches(r"\\?\"))
+}
+
+fn put(path: PathBuf, text: impl AsRef<[u8]>) {
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, text).unwrap();
+}
+
+fn world(tag: &str) -> Option<World> {
+    let program = std::env::var("LUDUSAVI").ok()?;
+    let dir = folder(tag);
+    let data = dir.join("data");
+    fs::create_dir_all(data.join("bin")).unwrap();
+    fs::copy(program, data.join("bin").join(PROGRAM)).unwrap();
+    put(data.join("bin/version.txt"), VERSION);
+    let e = Engine::new(data, dir.join("home"));
+    let w = World { e, dir };
+    w.e.store.change_config(|c| c.folder = w.dir.join("copias").display().to_string()).unwrap();
+    Some(w)
+}
+
+impl World {
+    fn save(&self, text: &str) {
+        std::thread::sleep(Duration::from_millis(1050));
+        put(self.dir.join("juego/Slot/a.sav"), text);
+    }
+    fn now(&self) -> String {
+        fs::read_to_string(self.dir.join("juego/Slot/a.sav")).unwrap()
+    }
+    fn hist(&self) -> History {
+        self.e.history("juego").unwrap().unwrap()
+    }
+    fn ask(&self, r: Value) {
+        self.e.request(&r).unwrap();
+    }
+    fn copy(&self) {
+        self.e.backup(&["juego".into()]).unwrap();
+    }
+}
+
+#[test]
+fn branches_of_a_real_folder() {
+    let Some(w) = world("ramas") else { return };
+    w.save("v1");
+    w.ask(json!({ "Action": "custom", "On": true, "Path": w.dir.join("juego").display().to_string() }));
+    w.ask(json!({ "Action": "set", "Name": "Versions", "Value": 10 }));
+    w.ask(json!({ "Action": "backup", "Key": "juego", "Name": "Inicio", "Tags": ["Principio"] }));
+    w.save("v2");
+    w.copy();
+    w.save("v3");
+    w.copy();
+    let h = w.hist();
+    let (v1, v2, v3) = (h.versions[2].copy.id.clone(), h.versions[1].copy.id.clone(), h.versions[0].copy.id.clone());
+    assert_eq!((h.versions[0].mark.parent.as_ref(), h.versions[1].mark.parent.as_ref()), (Some(&v2), Some(&v1)));
+    assert!(h.versions[2].mark.name == "Inicio" && h.versions[2].copy.locked && !h.versions[1].copy.locked);
+
+    // back to v1: another branch; a file made later goes away
+    put(w.dir.join("juego/Slot/nuevo.sav"), "x");
+    w.ask(json!({ "Action": "restore", "Key": "juego", "Version": v1, "Branch": "Final malo" }));
+    let h = w.hist();
+    assert_eq!((w.now().as_str(), h.branches.len(), h.at.as_ref(), h.active.as_str()), ("v1", 2, Some(&v1), "b1"));
+    assert!(!w.dir.join("juego/Slot/nuevo.sav").exists());
+    let count = h.versions.len();
+    assert_eq!(count, 4); // with the new file, copied before going back
+    // nothing played: nothing new, neither one by one nor looking at everything
+    w.copy();
+    w.e.scan().unwrap();
+    assert_eq!(w.hist().versions.len(), count);
+
+    w.save("m1");
+    w.copy();
+    let h = w.hist();
+    let m1 = h.versions[0].copy.id.clone();
+    assert_eq!((h.versions[0].mark.parent.as_ref(), h.versions[0].mark.branch.as_str()), (Some(&v1), "b1"));
+
+    // to the end of the main one, with something not saved: it stays in its branch
+    let end = h.versions.iter().find(|v| v.mark.branch == "main").unwrap().copy.id.clone();
+    w.save("m2 sin guardar");
+    w.ask(json!({ "Action": "restore", "Key": "juego", "Version": end }));
+    let h = w.hist();
+    assert_eq!((w.now().as_str(), h.active.as_str(), h.versions[0].mark.branch.as_str(), h.branches.len()), ("v3", "main", "b1", 2));
+
+    // a branch from where it is, left with nothing in it
+    let at = h.at.clone().unwrap();
+    w.ask(json!({ "Action": "restore", "Key": "juego", "Version": at, "Branch": "Otra", "Fork": true }));
+    assert_eq!((w.hist().active.as_str(), w.hist().branches.len()), ("b2", 3));
+    w.ask(json!({ "Action": "restore", "Key": "juego", "Version": at }));
+    assert_eq!((w.hist().active.as_str(), w.hist().branches.len()), ("main", 2));
+
+    w.ask(json!({ "Action": "edit", "Key": "juego", "Version": v2, "Tags": ["100 %", "Terminado"], "Note": "ñ" }));
+    assert_eq!(w.e.store.state().games[0].tags.len(), 3);
+
+    // the oldest ones go, never the ones needed
+    for i in 0..24 {
+        put(w.dir.join("juego/Slot/a.sav"), format!("vuelta {i}"));
+        std::thread::sleep(Duration::from_millis(400));
+        w.copy();
+    }
+    let h = w.hist();
+    let ids: Vec<&String> = h.versions.iter().map(|v| &v.copy.id).collect();
+    assert!([&v1, &v2, &end].iter().all(|v| ids.contains(v)), "{ids:?} {v1} {v2} {v3} {m1}");
+    assert!(h.versions.iter().any(|v| v.mark.branch == "b1"));
+    assert!(h.versions.iter().filter_map(|v| v.mark.parent.as_ref()).all(|p| ids.contains(&p)));
+    let old = h.versions.iter().find(|v| v.mark.branch == "b1").unwrap().copy.id.clone();
+    w.ask(json!({ "Action": "restore", "Key": "juego", "Version": old }));
+    assert_eq!((w.now().as_str(), w.hist().active.as_str()), ("m2 sin guardar", "b1"));
+}
+
+#[test]
+fn settings_and_the_folder() {
+    let Some(w) = world("ajustes") else { return };
+    w.save("uno");
+    let path = w.dir.join("juego").display().to_string();
+    w.ask(json!({ "Action": "custom", "On": true, "Path": path }));
+    assert!(w.e.request(&json!({ "Action": "custom", "On": true, "Path": path })).is_err());
+    assert!(fs::read_to_string(w.dir.join("data/error.txt")).unwrap().contains("ya está añadida"));
+    assert!(w.e.request(&json!({ "Action": "custom", "On": true, "Path": w.dir.join("home").display().to_string() })).is_err());
+    w.ask(json!({ "Action": "scan" }));
+    assert!(!w.dir.join("data/error.txt").exists() && !w.dir.join("data/busy.json").exists());
+    w.ask(json!({ "Action": "rename", "Key": "juego", "Name": " Mi juego " }));
+    w.ask(json!({ "Action": "scan" }));
+    let g = &w.e.store.state().games[0];
+    assert_eq!((g.name.as_str(), g.system.as_str(), g.count), ("Mi juego", "custom", 1));
+
+    // ignored: no more copies, and the ones there are stay
+    w.ask(json!({ "Action": "ignore", "Key": "juego", "On": true }));
+    w.save("dos");
+    w.ask(json!({ "Action": "scan" }));
+    assert_eq!(w.hist().versions.len(), 1);
+    w.ask(json!({ "Action": "ignore", "Key": "juego", "On": false }));
+    w.ask(json!({ "Action": "scan" }));
+    assert_eq!(w.hist().versions.len(), 2);
+
+    // the copies, in another folder: with their history, and the old ones not deleted
+    let inside = w.dir.join("copias/dentro");
+    assert!(w.e.request(&json!({ "Action": "folder", "Folder": inside.display().to_string() })).is_err());
+    assert!(!inside.exists());
+    put(w.dir.join("otra/cosa.txt"), "mía");
+    w.ask(json!({ "Action": "folder", "Folder": w.dir.join("otra").display().to_string() }));
+    assert_eq!(w.e.store.config().unwrap().folder, w.dir.join("otra").join("Partidas guardadas").display().to_string());
+    assert_eq!(w.hist().versions.len(), 2);
+    assert!(w.dir.join("copias/.partidas").is_dir());
+    let v = w.hist().versions[1].copy.id.clone();
+    w.ask(json!({ "Action": "restore", "Key": "juego", "Version": v }));
+    assert_eq!(w.now(), "uno");
+}
+
+/// A PARAM.SFO with those texts.
+fn sfo_file(items: &[(&str, &str)]) -> Vec<u8> {
+    let (mut keys, mut data, mut index) = (vec![], vec![], vec![]);
+    for (k, v) in items {
+        index.extend((keys.len() as u16).to_le_bytes());
+        index.extend([4, 2]);
+        for n in [v.len() + 1, v.len() + 1, data.len()] {
+            index.extend((n as u32).to_le_bytes());
+        }
+        keys.extend(k.bytes().chain([0]));
+        data.extend(v.bytes().chain([0]));
+    }
+    let start = 20 + index.len();
+    let mut out = b"\0PSF\x01\x01\0\0".to_vec();
+    for n in [start, start + keys.len(), items.len()] {
+        out.extend((n as u32).to_le_bytes());
+    }
+    [out, index, keys, data].concat()
+}
+
+#[test]
+fn a_steam_deck() {
+    let dir = folder("deck");
+    let home = dir.join("home");
+    let at = |p: &str| home.join(p);
+    let emu = at("Emulation");
+    // Steam with a library on the microSD, and Heroic's Flatpak
+    put(at(".local/share/Steam/steamapps/libraryfolders.vdf"), format!("\"libraryfolders\"\n{{\n \"0\"\n {{\n  \"path\"\t\t\"{}\"\n }}\n}}", dir.join("sd").display().to_string().replace('\\', "\\\\")));
+    put(dir.join("sd/steamapps/appmanifest_367520.acf"), "\"AppState\"\n{\n\t\"appid\"\t\t\"367520\"\n\t\"name\"\t\t\"Hollow Knight\"\n}");
+    fs::create_dir_all(at(".var/app/com.heroicgameslauncher.hgl/config/heroic")).unwrap();
+    // emulators
+    put(at(".config/PCSX2/inis/PCSX2.ini"), format!("[UI]\nMemoryCards = no\n[Folders]\nMemoryCards = {}\n", emu.join("saves/pcsx2/saves").display()));
+    put(emu.join("saves/pcsx2/saves/Mcd001.ps2"), "x");
+    put(emu.join("saves/pcsx2/.stfolder/x"), "");
+    put(at(".config/rpcs3/vfs.yml"), format!("$(EmulatorDir): \"\"\n/dev_hdd0/: {}/\n", emu.join("storage/rpcs3/dev_hdd0").display()));
+    put(emu.join("storage/rpcs3/dev_hdd0/home/00000001/savedata/BLES01234-AUTO/PARAM.SFO"), sfo_file(&[("SUB_TITLE", "a"), ("TITLE", "Demon's Souls")]));
+    put(at(".local/share/eden/nand/user/save/0000000000000000/ABCD/0100f2c0115b6000/save.bin"), "x");
+    put(at(".local/share/eden/nand/system/save/8000000000000010/0"), "x");
+    put(at(".local/share/eden/log/eden_log.txt"), "[0.1] Booting game: 0100F2C0115B6000 | Tears of the Kingdom (64-bit) | 1.2.1\n");
+    put(at(".var/app/org.DolphinEmu.dolphin-emu/data/dolphin-emu/Wii/title/00010000/52534245/data/save.bin"), "x");
+    put(at(".var/app/org.libretro.RetroArch/config/retroarch/retroarch.cfg"), format!("savefile_directory = \"{}\"\n", emu.join("saves/retroarch/saves").display()));
+    put(emu.join("saves/retroarch/saves/snes9x/Chrono Trigger.srm"), "x");
+    put(at(".var/app/org.ppsspp.PPSSPP/config/ppsspp/PSP/SAVEDATA/ULES00123DATA/PARAM.SFO"), sfo_file(&[("TITLE", "Patapon")]));
+    put(at(".local/share/Cemu/mlc01/usr/save/00050000/101c9400/user/80000001/s"), "x");
+    put(at(".local/share/Cemu/mlc01/usr/save/00050000/101c9400/meta/meta.xml"), "<menu><longname_en type=\"string\">Breath of\nthe Wild</longname_en></menu>");
+
+    let e = Engine::new(dir.join("data"), home.clone());
+    let found = e.systems.find(&e.store, &[]);
+    assert_eq!(found.stores.iter().map(|s| s.system.id.as_str()).collect::<Vec<_>>(), ["steam", "heroic"]);
+    assert_eq!((found.stores[0].roots.len(), found.stores[0].titles.clone()), (2, vec![("Hollow Knight".to_string(), 367520)]));
+    assert_eq!(found.store_of("Hollow Knight", &["/home/deck/.config/x"]), "steam");
+    assert_eq!(found.store_of("X", &["/home/deck/Games/Heroic/Prefixes/X/a"]), "heroic");
+    let games: Vec<(String, String)> = found.emulators.iter().flat_map(|e| &e.games).map(|g| (g.key.clone(), g.name.clone())).collect();
+    let want = [
+        ("PCSX2 - Mcd001", "Tarjeta de memoria Mcd001"),
+        ("RPCS3 - BLES01234", "Demon's Souls"),
+        ("Eden - 0100F2C0115B6000", "Tears of the Kingdom"),
+        ("Eden - perfiles", "Perfiles de usuario"),
+        ("Dolphin - 52534245", "Wii RSBE"),
+        ("Cemu - 101c9400", "Breath of the Wild"),
+        ("PPSSPP - ULES00123", "Patapon"),
+        ("RetroArch - Chrono Trigger", "Chrono Trigger"),
+    ];
+    assert_eq!(games, want.map(|(a, b)| (a.to_string(), b.to_string())));
+    // the names stay known once their log is gone
+    fs::remove_dir_all(at(".local/share/eden/log")).unwrap();
+    let again = e.systems.find(&e.store, &[]);
+    assert_eq!(again.emulators.iter().flat_map(|e| &e.games).find(|g| g.key == "Eden - 0100F2C0115B6000").unwrap().name, "Tears of the Kingdom");
+    let _ = fs::remove_dir_all(dir);
+}
+
+/// What Ludusavi reads as text is written by the engine in PowerShell too: its files, as they are.
+#[test]
+fn files_of_the_other_engine() {
+    let t: Timeline = serde_json::from_str(r#"{"Key":"J","At":"a","Active":"main","Branches":[{"Id":"main","Name":"Principal","From":null}],"Versions":{"a":{"Parent":null,"Branch":"main","Name":"","Tags":null,"Note":"","Protected":false}}}"#).unwrap();
+    assert_eq!(t.versions["a"].branch, "main");
+    let c: Config = serde_json::from_str(r#"{"Folder":"E:\\x","Versions":50,"Interval":30,"Off":[],"Ignored":["a"],"EmuFolders":[],"Names":null,"Custom":[{"Name":"n","Path":"p"}]}"#).unwrap();
+    assert_eq!((c.ignored.len(), c.custom.len()), (1, 1));
+    assert_eq!(history_name("Hollow Knight").len(), 25);
+}

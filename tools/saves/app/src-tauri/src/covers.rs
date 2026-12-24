@@ -26,7 +26,7 @@ fn steam() -> Option<PathBuf> {
         Some(PathBuf::from(p))
     }
     #[cfg(not(windows))]
-    None
+    crate::engine::steam()
 }
 
 /// Steam's shortcuts to other programs (binary VDF): appid and name.

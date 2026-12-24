@@ -1,0 +1,66 @@
+name: App para Linux
+
+# La AppImage de una app Tauri (Steam Deck y cualquier Linux con systemd). La llama ci.yml. Sin etiqueta queda como
+# artefacto de la ejecución; con ella se añade a la release que crea el trabajo de Windows, y a «descargas» con nombre fijo.
+on:
+  workflow_call:
+    inputs:
+      app: { type: string, required: true }     # su carpeta
+      name: { type: string, required: true }    # nombre fijo de la descarga, sin extensión
+      tag: { type: string, required: true }     # cómo empieza su etiqueta
+
+jobs:
+  appimage:
+    # La más antigua que tiene WebKitGTK 4.1: lo que se compila aquí va en cualquiera más nueva
+    runs-on: ubuntu-22.04
+    timeout-minutes: 60
+    permissions:
+      contents: write
+    defaults:
+      run:
+        working-directory: ${{ inputs.app }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev patchelf file xdg-utils
+      - uses: pnpm/action-setup@v5
+        with:
+          version: 10.17.1
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: ${{ inputs.app }}/src-tauri
+      - run: pnpm install --no-frozen-lockfile
+      # El motor de Partidas se prueba con el Ludusavi de verdad (la misma versión que descarga: src/engine/mod.rs)
+      - if: inputs.app == 'tools/saves/app'
+        run: |
+          curl -sSfL -o "$RUNNER_TEMP/l.tgz" https://github.com/mtkennerly/ludusavi/releases/download/v0.31.0/ludusavi-v0.31.0-linux.tar.gz
+          echo "7322ff45d41eae7ae064a80d8c9ecccc5b8fb6fc090a603a66369cd4b054068d  $RUNNER_TEMP/l.tgz" | sha256sum -c
+          tar xzf "$RUNNER_TEMP/l.tgz" -C "$RUNNER_TEMP"
+          echo "LUDUSAVI=$RUNNER_TEMP/ludusavi" >> "$GITHUB_ENV"
+      - run: cargo test --lib
+        working-directory: ${{ inputs.app }}/src-tauri
+      - run: pnpm exec tauri build --bundles appimage
+      - run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cp src-tauri/target/release/bundle/appimage/*.AppImage "$RUNNER_TEMP/out/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ inputs.name }}-linux
+          path: ${{ runner.temp }}/out/*.AppImage
+          retention-days: 14
+      - if: startsWith(github.ref, format('refs/tags/{0}', inputs.tag))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          NAME: ${{ inputs.name }}
+        run: |
+          for i in $(seq 90); do gh release view "$TAG" -R "$REPO" > /dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$TAG" "$RUNNER_TEMP"/out/*.AppImage --clobber -R "$REPO"
+          cp "$RUNNER_TEMP"/out/*.AppImage "$RUNNER_TEMP/$NAME.AppImage"
+          gh release upload descargas "$RUNNER_TEMP/$NAME.AppImage" --clobber -R "$REPO"

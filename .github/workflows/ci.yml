@@ -5,6 +5,7 @@ name: CI
 # etiqueta estanteria-v*, se publica su instalador en Releases, que es lo que instala la herramienta. Igual El Puntero
 # (tools/puntero/app, etiqueta puntero-v*), El Reproductor (tools/reproductor/app, etiqueta reproductor-v*) y El Archivador
 # (tools/archivador/app, etiqueta archivador-v*) y Partidas (tools/saves/app, etiqueta partidas-v*).
+# Estas dos, también para Linux (linux-app.yml).
 on:
   push:
     branches: [main]
@@ -309,3 +310,27 @@ jobs:
           gh release download "${{ github.ref_name }}" -p '*setup.exe' -D "$d" -R ${{ github.repository }}
           cp "$d"/*setup.exe "$d/Partidas-Setup.exe"
           gh release upload descargas "$d/Partidas-Setup.exe" --clobber -R ${{ github.repository }}
+
+  archivador-linux:
+    name: El Archivador (Linux)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.changed), 'archivador-app') || startsWith(github.ref, 'refs/tags/archivador-v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/linux-app.yml
+    with:
+      app: tools/archivador/app
+      name: ElArchivador
+      tag: archivador-v
+
+  partidas-linux:
+    name: Partidas (Linux)
+    needs: changes
+    if: contains(fromJSON(needs.changes.outputs.changed), 'partidas-app') || startsWith(github.ref, 'refs/tags/partidas-v')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/linux-app.yml
+    with:
+      app: tools/saves/app
+      name: Partidas
+      tag: partidas-v

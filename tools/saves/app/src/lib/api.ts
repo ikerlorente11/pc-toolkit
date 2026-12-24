@@ -5,6 +5,8 @@ import { listen } from '@tauri-apps/api/event'
 export interface Game {
   Key: string; Name: string; System: string; Label: string; Platform: string; Kind: 'game' | 'system'; History: string
   Dirs: string[]; Count: number; Last: string | null; Bytes: number; Path: string | null; Branches: number; Tags: string[]
+  /** its folder is synced with another device (only the engine for Linux says it) */
+  Synced?: boolean
 }
 export interface Version {
   Id: string; When: string; Bytes: number; Parent: string | null; Branch: string
