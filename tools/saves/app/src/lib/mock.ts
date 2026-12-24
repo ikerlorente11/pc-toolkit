@@ -22,8 +22,12 @@ const history: History = {
   ]
 }
 export function answer(cmd: string, args?: Record<string, unknown>): unknown {
-  if (cmd === 'library') return { error: null, games, lastScan: ago(0.2), ignored: [], off: [] } satisfies Library
-  if (cmd === 'history') return history
+  if (cmd === 'library') return { error: null, games, apart: { Balatro: { Device: 'steamdeck', Path: 'E:\\x\\Equipos\\steamdeck', Version: 'z', When: ago(2), Mine: 'i' } }, lastScan: ago(0.2), ignored: [], off: [] } satisfies Library
+  // (one played in another device too)
+  if (cmd === 'history') return args?.file !== games[1].History ? history : {
+    ...history, Versions: [{ ...v('steamdeck|z', 2, null, 'main', '', [], 'Con el mando.'), Device: 'steamdeck', Store: 'E:\\x\\Equipos\\steamdeck', Version: 'z' }, ...history.Versions.map((x, i) => ({ ...x, Device: i % 3 ? 'IKER' : 'steamdeck' }))]
+      .sort((a, b) => b.When.localeCompare(a.When))
+  }
   if (cmd === 'settings') return {
     folder: 'E:\\Partidas guardadas', versions: 50, interval: 30, emuFolders: [], custom: [{ Name: 'Mi juego', Path: 'D:\\Juegos\\Mi juego\\saves' }], autostart: true, managed: false, version: '0.1.0',
     systems: [
