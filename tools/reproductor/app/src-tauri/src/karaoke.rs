@@ -94,6 +94,8 @@ struct Interior {
     trabajos_letra: HashMap<String, Trabajo>,
     /// the song being processed and the pack working on it (killed if the song leaves the queue)
     actual: Option<(String, Arc<Mutex<Child>>)>,
+    /// somebody is singing: what is prepared meanwhile takes what is left of the computer (`frenar`)
+    cantando: bool,
     hilo: bool,
 }
 
@@ -251,6 +253,43 @@ pub async fn karaoke_install<R: Runtime>(app: AppHandle<R>) -> Result<String, St
     .await
     .map_err(|e| e.to_string())?
 }
+
+/// Somebody starts (or stops) singing: the stage's sound and drawing go first. What is being prepared keeps going on
+/// half of the processor and only when nothing else wants it.
+#[tauri::command]
+pub fn karaoke_cantando(k: State<'_, Karaoke>, si: bool) {
+    let mut i = k.interior.lock().unwrap();
+    i.cantando = si;
+    if let Some((_, hijo)) = &i.actual {
+        frenar(&hijo.lock().unwrap(), si);
+    }
+}
+
+#[cfg(windows)]
+fn frenar(hijo: &Child, si: bool) {
+    use std::os::windows::io::AsRawHandle;
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::Threading::{GetProcessAffinityMask, SetPriorityClass, SetProcessAffinityMask, BELOW_NORMAL_PRIORITY_CLASS, IDLE_PRIORITY_CLASS};
+    let h = HANDLE(hijo.as_raw_handle());
+    unsafe {
+        let _ = SetPriorityClass(h, if si { IDLE_PRIORITY_CLASS } else { BELOW_NORMAL_PRIORITY_CLASS });
+        let (mut suya, mut todos) = (0usize, 0usize);
+        if GetProcessAffinityMask(h, &mut suya, &mut todos).is_ok() && todos != 0 {
+            // the first half of the processors there are
+            let mut mitad = 0usize;
+            for b in (0..usize::BITS).map(|b| 1usize << b).filter(|b| todos & b != 0).take((todos.count_ones() as usize / 2).max(1)) {
+                mitad |= b;
+            }
+            let _ = SetProcessAffinityMask(h, if si { mitad } else { todos });
+        }
+    }
+}
+#[cfg(not(windows))]
+fn frenar(_: &Child, _: bool) {}
+
+/// A graphics card slower than this (seconds of work per second of song) is the computer's own: separating a song on it
+/// while another is sung would leave the stage without frames.
+const GPU_PROPIA: f64 = 0.25;
 
 // ---- the queue ----
 
@@ -629,6 +668,9 @@ fn procesar<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, p: &Pedido) -> Result<S
     let errores = fs::File::create(dir(app)?.join("ultimo.log")).map_err(|e| e.to_string())?;
     let mut cmd = comando(&exe, errores);
     cmd.arg("procesar").arg(&entrada).arg(&parte);
+    if k.interior.lock().unwrap().cantando && config(app).velocidad.is_some_and(|v| v > GPU_PROPIA) {
+        cmd.arg("--dispositivo").arg("cpu");
+    }
     let mut hijo = cmd.spawn().map_err(|e| format!("no se pudo arrancar el paquete karaoke ({e})"))?;
     let salida = hijo.stdout.take().ok_or("sin salida")?;
     let hijo = Arc::new(Mutex::new(hijo));
@@ -638,6 +680,7 @@ fn procesar<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, p: &Pedido) -> Result<S
         if !quiere(&i, &p.clave) {
             let _ = hijo.lock().unwrap().kill();
         }
+        frenar(&hijo.lock().unwrap(), i.cantando);
         i.actual = Some((p.clave.clone(), hijo.clone()));
     }
     let mut fallo = None;
@@ -872,6 +915,7 @@ fn escribir_letra<R: Runtime>(app: &AppHandle<R>, k: &Karaoke, l: &PedidoLetra) 
         if !i.letras.iter().any(|p| p.clave == l.clave) {
             let _ = hijo.lock().unwrap().kill();
         }
+        frenar(&hijo.lock().unwrap(), i.cantando);
         i.actual = Some((l.clave.clone(), hijo.clone()));
     }
     let mut fallo = None;

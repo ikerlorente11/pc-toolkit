@@ -33,6 +33,7 @@ export function desktopKaraoke(): KaraokeBackend {
     borrarPreparada: (clave: string) => invoke('karaoke_preparada_borrar', { clave }),
     setLimite: (bytes: number | null) => invoke('karaoke_cache_limite', { bytes }),
     vaciar: () => invoke('karaoke_cache_vaciar'),
+    cantando: (si: boolean) => invoke<void>('karaoke_cantando', { si }),
     // the lyrics no source has, written by the pack (Whisper on the separated voice)
     letras: {
       estado: () => invoke<{ puede: boolean; modelo: boolean }>('karaoke_letras_estado'),
